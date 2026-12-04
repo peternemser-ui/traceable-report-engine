@@ -1,0 +1,1521 @@
+{#
+  Survey report. Sections appear only when the run produced the data behind them,
+  so a quick run without an inversion, or a survey with no flight logs, still
+  yields a complete document rather than one with holes in it.
+
+  Author-written prose arrives in `narrative`; everything else is derived from the
+  QC record. Where a narrative slot is absent the report says so plainly instead
+  of inventing an interpretation.
+#}
+{% set S = survey %}
+{% set sections = [] %}
+{# (id, title, one-line description, group) - body sections are numbered, appendix sections lettered #}
+{% set _ = sections.append(('summary', 'Summary of findings', 'What the survey found, in one page', 'body')) %}
+{% set _ = sections.append(('location', 'Location and land position', 'Regional setting, radius map, legal description', 'body')) %}
+{% set _ = sections.append(('maps', 'Magnetic map suite', 'Residual, RTP, analytic signal, tilt, susceptibility', 'body')) %}
+{% if has.channel %}{% set _ = sections.append(('channel', 'Channel: plan, long section, cross sections', 'The traced feature and its depth along strike', 'body')) %}{% endif %}
+{% if has.depths %}{% set _ = sections.append(('depth', 'Depth model', 'Independent estimators, referenced to ground surface', 'body')) %}{% endif %}
+{% if has.hotspots %}{% set _ = sections.append(('hotspots', 'Anomaly register', 'Discrete picks with coordinates and measurements', 'body')) %}{% endif %}
+{% if has.nearsurface %}{% set _ = sections.append(('nearsurface', 'Near surface: surface to %s m'|format(nearsurface.interval_m[1]|num(0)), 'The shallow interval reported on its own, for near-surface extraction', 'body')) %}{% endif %}
+{% if has.tonnage %}{% set _ = sections.append(('tonnage', 'Magnetite volume and exploration target', 'What the magnetics constrains, as a range, with its reporting status', 'body')) %}{% endif %}
+{% if has.cultural %}{% set _ = sections.append(('culture', 'Metallic and man-made object scan', 'Vehicles, casing, pipe and fence discrimination', 'body')) %}{% endif %}
+{% if has.northern %}{% set _ = sections.append(('northern', 'The northern area', 'The part of the block that behaves differently, and why that matters', 'body')) %}{% endif %}
+{% set _ = sections.append(('interpretation', 'Interpretation', 'What the data supports, and what it rules out', 'body')) %}
+{% if has.next_flights %}{% set _ = sections.append(('nextflights', 'Next flights', 'Ground worth going back for, at the spacing that would answer it', 'body')) %}{% endif %}
+{% if has.platform %}{% set _ = sections.append(('platform', 'The aircraft and the sensor', 'What the equipment makes possible, and what it is currently costing', 'body')) %}{% endif %}
+{% set _ = sections.append(('limits', 'Limitations and what would change this', 'Stated plainly, with the test for each', 'body')) %}
+{% set _ = sections.append(('gis', 'GIS deliverables', 'Google Earth, ArcGIS, QGIS &mdash; formats and conventions', 'body')) %}
+{% set _ = sections.append(('acquisition', 'Acquisition and survey geometry', 'Flights, line spacing, clearance and what they resolve', 'appendix')) %}
+{% if has.space_weather %}{% set _ = sections.append(('spaceweather', 'Space weather verification', 'Independent check that no storm affected the flights', 'appendix')) %}{% endif %}
+{% set _ = sections.append(('corrections', 'Corrections, data quality and compliance', 'Each stage with the number that proves it worked', 'appendix')) %}
+{% if has.terrain %}{% set _ = sections.append(('terrain', 'Terrain and slope', 'Clearance, relief, and the topography&rsquo;s own magnetism', 'appendix')) %}{% endif %}
+{% set _ = sections.append(('method', 'Method, software and reproducibility', 'How to re-run this and how it is validated', 'appendix')) %}
+{% set secno = {} %}
+{% set counters = {'body': 0, 'appendix': 0} %}
+{% for s in sections %}
+  {% set _ = counters.update({s[3]: counters[s[3]] + 1}) %}
+  {% if s[3] == 'appendix' %}{% set _ = secno.update({s[0]: 'ABCDEFGHIJ'[counters['appendix'] - 1]}) %}
+  {% else %}{% set _ = secno.update({s[0]: '%02d' % counters['body']}) %}{% endif %}
+{% endfor %}
+{% macro head(id, title, sub) %}
+  <div class="h">
+    <span class="num">{{ secno[id] }}</span>
+    <div>
+      <h2>{{ title }}</h2>
+      {% if sub %}<p class="sub">{{ sub }}</p>{% endif %}
+    </div>
+  </div>
+{% endmacro %}
+{% macro fig(slot, num, title, body, cls='') %}
+  {% if figures[slot] %}
+  <figure{% if cls %} class="{{ cls }}"{% endif %}>
+    <img src="{{ figures[slot].data }}" alt="{{ figures[slot].alt }}" loading="lazy">
+    <figcaption><span class="fn">{{ num }}</span><span class="fc"><b>{{ title }}</b> {{ body }}</span></figcaption>
+  </figure>
+  {% endif %}
+{% endmacro %}
+{% macro stat(value, unit, label, note) %}
+  <div class="stat">
+    <span class="v">{{ value }}{% if unit %}<span class="u"> {{ unit }}</span>{% endif %}</span>
+    <span class="k">{{ label }}</span>
+    {% if note %}<span class="n">{{ note }}</span>{% endif %}
+  </div>
+{% endmacro %}
+{% macro authored(slot) %}
+  {% if narrative[slot] %}{{ narrative[slot]|safe }}{% endif %}
+{% endmacro %}
+<title>{{ report.full or S.name }} &mdash; {{ S.name }}</title>
+<style>
+:root{
+  --paper:#ffffff; --panel:#f4f5f6; --ink:#111315; --ink-2:#3a3f44; --mid:#6d7378;
+  --rule:#d5d8da; --rule-2:#eceef0; --red:#e30613; --red-ink:#b8050f;
+  --good:#0b7a4b; --warn:#a86a00; --bad:#c1121f;
+  --sans:"Helvetica Neue",Helvetica,Arial,"Liberation Sans","Nimbus Sans",sans-serif;
+  --mono:"SF Mono",Consolas,"Liberation Mono",Menlo,monospace;
+  --u:8px; --measure:66ch;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#0c0d0e; --panel:#17191b; --ink:#eceef0; --ink-2:#c3c8cc; --mid:#9aa1a6;
+  --rule:#2c3033; --rule-2:#1e2123; --red:#ff4d4d; --red-ink:#ff6b6b;
+  --good:#4dbd8a; --warn:#d9a441; --bad:#ff6b6b;
+}}
+:root[data-theme="dark"]{
+  --paper:#0c0d0e; --panel:#17191b; --ink:#eceef0; --ink-2:#c3c8cc; --mid:#9aa1a6;
+  --rule:#2c3033; --rule-2:#1e2123; --red:#ff4d4d; --red-ink:#ff6b6b;
+  --good:#4dbd8a; --warn:#d9a441; --bad:#ff6b6b;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+  font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;font-kerning:normal}
+.sheet{max-width:1080px;margin:0 auto;padding:0 calc(var(--u)*3) calc(var(--u)*12)}
+p{margin:0 0 1em;max-width:var(--measure)}
+a{color:var(--red-ink);text-decoration:none;border-bottom:1px solid currentColor}
+a:focus-visible,button:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.pdf-bar{position:fixed;top:0;right:0;z-index:50;display:flex;gap:var(--u);
+  align-items:center;padding:calc(var(--u)*1.5) calc(var(--u)*2)}
+.pdf-btn{font-family:var(--sans);font-size:11px;font-weight:700;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--paper);background:var(--red);border:0;
+  padding:calc(var(--u)*1.25) calc(var(--u)*2);cursor:pointer}
+.pdf-btn:hover{background:var(--red-ink)}
+.pdf-hint{font-size:11px;color:var(--mid);letter-spacing:.04em}
+.cover{padding-top:calc(var(--u)*7);min-height:100vh;display:flex;flex-direction:column}
+.cover-rule{height:6px;background:var(--red);margin-bottom:calc(var(--u)*4)}
+.firm{display:flex;justify-content:space-between;align-items:baseline;
+  gap:calc(var(--u)*3);flex-wrap:wrap;margin-bottom:calc(var(--u)*10)}
+.firm-name{font-size:15px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.firm-addr{font-size:11.5px;color:var(--mid);letter-spacing:.06em;text-align:right}
+.cover h1{font-size:clamp(38px,6.4vw,68px);line-height:.98;letter-spacing:-.028em;
+  font-weight:700;margin:0 0 calc(var(--u)*3);max-width:24ch;text-wrap:balance}
+.cover .standfirst{font-size:clamp(17px,2vw,21px);line-height:1.35;color:var(--ink-2);
+  max-width:60ch;margin:0 0 calc(var(--u)*5)}
+.cover-headline{font-size:clamp(17px,2vw,21px);font-weight:600;line-height:1.3;max-width:34ch;margin:0 0 calc(var(--u)*2)}
+.cover-fig{margin:0 0 calc(var(--u)*5)}
+.cover-fig img{display:block;width:100%;height:auto;border:0}
+.cover-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+  border-top:2px solid var(--ink);margin-top:auto}
+.cover-meta div{padding:calc(var(--u)*1.75) calc(var(--u)*2) calc(var(--u)*1.75) 0}
+.cover-meta dt{font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--mid);margin-bottom:calc(var(--u)*.75)}
+.cover-meta dd{margin:0;font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.3}
+.contents{padding-top:calc(var(--u)*6)}
+.toc{margin-top:calc(var(--u)*2)}
+.h.h-plain{border-top:0;padding-top:0}
+.contents-notes{display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*5);margin-top:calc(var(--u)*4)}
+.contents-notes h4{margin-top:0}
+@media (max-width:640px){.contents-notes{grid-template-columns:1fr}}
+.toc a{display:grid;grid-template-columns:3.5rem 1fr auto;gap:calc(var(--u)*2);
+  align-items:baseline;padding:calc(var(--u)*1.75) 0;border-bottom:1px solid var(--rule);
+  color:inherit;border-bottom-color:var(--rule-2)}
+.toc a:hover{background:var(--panel)}
+.toc .n{font-size:13px;font-weight:700;color:var(--red);font-variant-numeric:tabular-nums}
+.toc .t{font-size:16px;font-weight:500}
+.toc .d{font-size:12.5px;color:var(--mid);max-width:40ch;text-align:right;line-height:1.35}
+@media (max-width:640px){.toc a{grid-template-columns:2.6rem 1fr}
+  .toc .d{grid-column:2;text-align:left;padding-top:calc(var(--u)*.5)}}
+section{padding-top:calc(var(--u)*8)}
+.h{display:grid;grid-template-columns:3.5rem 1fr;gap:calc(var(--u)*2);
+  border-top:2px solid var(--ink);padding-top:calc(var(--u)*1.5);
+  margin-bottom:calc(var(--u)*4);align-items:start}
+.h .num{font-size:13px;font-weight:700;color:var(--red);font-variant-numeric:tabular-nums;padding-top:.35em}
+.h h2{font-size:clamp(24px,3.2vw,34px);line-height:1.06;letter-spacing:-.022em;
+  font-weight:700;margin:0;text-wrap:balance;max-width:22ch}
+.h .sub{font-size:14px;color:var(--mid);margin-top:calc(var(--u)*1.25);max-width:60ch;line-height:1.4}
+@media (max-width:640px){.h{grid-template-columns:2.6rem 1fr}}
+h3{font-size:17px;font-weight:700;letter-spacing:-.008em;margin:calc(var(--u)*5) 0 calc(var(--u)*1.5);max-width:var(--measure)}
+h4{font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--mid);margin:calc(var(--u)*4) 0 calc(var(--u)*1.5)}
+.lede{font-size:19px;line-height:1.42;max-width:58ch}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));
+  border-top:1px solid var(--ink);border-left:1px solid var(--rule);margin:calc(var(--u)*4) 0}
+.stat{border-right:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:calc(var(--u)*2)}
+.stat .v{font-size:29px;font-weight:700;letter-spacing:-.02em;line-height:1;
+  font-variant-numeric:tabular-nums;display:block}
+.stat .v .u{font-size:14px;font-weight:500;color:var(--mid);letter-spacing:0}
+.stat .k{font-size:10px;font-weight:700;letter-spacing:.15em;text-transform:uppercase;
+  color:var(--mid);margin-top:calc(var(--u)*1.25);display:block}
+.stat .n{font-size:12.5px;color:var(--ink-2);margin-top:var(--u);line-height:1.4;display:block}
+figure{margin:calc(var(--u)*5) 0}
+figure img{display:block;width:100%;height:auto;background:#fff;border:0}
+figcaption{display:grid;grid-template-columns:auto 1fr;gap:calc(var(--u)*2);
+  padding-top:calc(var(--u)*1.5);align-items:baseline}
+figcaption .fn{font-size:10px;font-weight:700;letter-spacing:.15em;text-transform:uppercase;
+  color:var(--red);white-space:nowrap}
+figcaption .fc{font-size:13px;color:var(--ink-2);line-height:1.45;max-width:78ch}
+figcaption .fc b{color:var(--ink);font-weight:700}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:calc(var(--u)*4)}
+.two figure{margin:0}
+.tw{overflow-x:auto;margin:calc(var(--u)*4) 0}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+caption{text-align:left;font-size:10px;font-weight:700;letter-spacing:.15em;
+  text-transform:uppercase;color:var(--mid);padding-bottom:calc(var(--u)*1.5)}
+th,td{padding:calc(var(--u)*1.25) calc(var(--u)*1.5);text-align:right;white-space:nowrap;
+  border-bottom:1px solid var(--rule)}
+thead th{border-bottom:1.5px solid var(--ink);font-weight:700;font-size:10.5px;
+  letter-spacing:.09em;text-transform:uppercase;color:var(--mid);vertical-align:bottom}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+tbody tr:last-child td{border-bottom:1.5px solid var(--ink)}
+td.txt,th.txt{text-align:left;white-space:normal}
+tr.em td{background:var(--panel);font-weight:700}
+.tag{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.1em;
+  text-transform:uppercase;padding:2px 7px;border:1px solid currentColor}
+.tag.ok{color:var(--good)} .tag.warn{color:var(--warn)} .tag.bad{color:var(--bad)}
+.note{border-left:4px solid var(--red);padding:calc(var(--u)*2) 0 calc(var(--u)*2) calc(var(--u)*2.5);
+  margin:calc(var(--u)*4) 0;max-width:74ch}
+.note.flat{border-left-color:var(--ink)}
+.note .lab{font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--red);display:block;margin-bottom:var(--u)}
+.note.flat .lab{color:var(--mid)}
+.note p:last-child{margin-bottom:0}
+ul{max-width:var(--measure);padding-left:1.2em;margin:0 0 1em}
+li{margin-bottom:.5em} li::marker{color:var(--red)}
+dl.defs{max-width:var(--measure);margin:calc(var(--u)*2) 0}
+dl.defs dt{font-weight:700;font-size:14px;margin-top:calc(var(--u)*2)}
+dl.defs dd{margin:calc(var(--u)*.5) 0 0;color:var(--ink-2);font-size:14px}
+code{font-family:var(--mono);font-size:.86em;background:var(--panel);padding:1px 5px}
+pre{font-family:var(--mono);font-size:12px;line-height:1.6;background:var(--panel);
+  padding:calc(var(--u)*2);overflow-x:auto;border-left:2px solid var(--rule)}
+pre .c{color:var(--mid)}
+footer{margin-top:calc(var(--u)*10);border-top:2px solid var(--ink);padding-top:calc(var(--u)*2);
+  display:flex;justify-content:space-between;flex-wrap:wrap;gap:calc(var(--u)*2);
+  font-size:11.5px;color:var(--mid);letter-spacing:.04em}
+.toc a.grp{margin-top:calc(var(--u)*3);border-bottom-color:var(--rule)}
+.toc a.grp .t{font-weight:700;letter-spacing:.02em}
+.appendix-divider{padding-top:calc(var(--u)*10);min-height:60vh}
+.appendix-divider .app-kicker{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--red);margin:0 0 calc(var(--u)*2)}
+.appendix-divider h1{margin:0 0 calc(var(--u)*2);font-size:clamp(30px,4.6vw,50px);line-height:1;letter-spacing:-.024em;font-weight:700}
+.appendix-divider .standfirst{max-width:64ch;font-size:17px;line-height:1.4;color:var(--ink-2)}
+.appendix-divider .app-toc{margin-top:calc(var(--u)*5)}
+@media print{
+  @page{size:Letter;margin:14mm 13mm 16mm}
+  html,body{background:#fff;color:#000}
+  :root{--paper:#fff;--panel:#f2f2f2;--ink:#000;--ink-2:#222;--mid:#555;
+    --rule:#bbb;--rule-2:#e2e2e2;--red:#c8102e;--red-ink:#c8102e}
+  body{font-size:10.5pt;line-height:1.42}
+  /* text measure on paper: about three quarters of the sheet, so lines are long
+     enough to read as a page but leave a real right margin. Figures and tables
+     still take the full width. */
+  p,ul,ol,dl.defs,h3,.lede,.note,.h .sub,figcaption .fc,.contents h4 + p,
+  .appendix-divider .standfirst,.h h2{max-width:150mm}
+  .lede{font-size:12.5pt}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .pdf-bar{display:none !important}
+  /* Nothing may be wider than the sheet: Chrome shrinks EVERY page to fit the
+     widest element, so one wide table makes the whole document small. Tables
+     wrap and drop to 8.5pt; the sheet clips anything that still overflows. */
+  .sheet{max-width:none;padding:0;overflow-x:hidden}
+  table{font-size:8.5pt;table-layout:auto}
+  th,td{padding:4px 5px}
+  thead th{font-size:7.5pt;letter-spacing:.06em;white-space:normal;overflow-wrap:break-word;
+    hyphens:manual;min-width:3.2em}
+  td.txt,th.txt{white-space:normal;overflow-wrap:break-word}
+  td.txt code{overflow-wrap:anywhere}
+  td.src{overflow-wrap:anywhere;font-size:7.5pt}
+  .tag{font-size:7.5pt;padding:1px 4px;letter-spacing:.06em}
+  pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:8.5pt}
+  /* ---- cover: one page. Title spans the sheet, map trimmed, meta in 4 columns */
+  .cover{min-height:auto;padding-top:0;display:block}
+  .cover .firm{margin-bottom:8mm}
+  .cover h1{font-size:28pt;line-height:1.02;max-width:135mm;margin-bottom:3mm}
+  .cover-headline{font-size:12.5pt;max-width:135mm;margin-bottom:3mm}
+  .cover .standfirst{font-size:11pt;line-height:1.35;max-width:135mm;margin-bottom:4mm}
+  .cover-fig{margin:0 0 5mm}
+  .cover-fig img{max-height:112mm;width:100%;object-fit:cover;object-position:center}
+  .cover-meta{grid-template-columns:repeat(4,1fr);margin-top:0;break-inside:avoid}
+  .cover-meta div{padding:2.5mm 3mm 2.5mm 0}
+  .cover-meta dt{font-size:7pt;margin-bottom:1mm}
+  .cover-meta dd{font-size:9.5pt}
+  /* ---- contents: one page */
+  .contents{padding-top:0}
+  .contents .h{margin-bottom:0}
+  .toc{margin-top:2mm}
+  .toc a{padding:1.6mm 0;gap:3mm;grid-template-columns:2.6rem 1fr auto}
+  .toc .n{font-size:8.5pt} .toc .t{font-size:10.5pt} .toc .d{font-size:8pt;max-width:46ch}
+  .toc a.grp{margin-top:3mm}
+  .contents-notes{gap:8mm;margin-top:5mm}
+  .contents h4{margin-top:4mm}
+  .contents h4 + p{font-size:8.5pt;line-height:1.4;max-width:none}
+  /* ---- sections and figures */
+  .page-break{break-after:page;page-break-after:always}
+  section{break-before:page;page-break-before:always;padding-top:0}
+  section#summary{break-before:auto;page-break-before:auto}
+  .appendix-divider{min-height:auto;padding-top:0;break-before:page;page-break-before:always}
+  .h,h3,h4{break-after:avoid;page-break-after:avoid}
+  figure,tr,.stat,.note{break-inside:avoid;page-break-inside:avoid}
+  figure{margin:5mm 0}
+  figure img{max-height:170mm;object-fit:contain;border:0}
+  figure.full img{max-height:225mm}
+  figure.full{break-before:auto;page-break-before:auto}
+  figcaption .fc{font-size:8.5pt}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:5mm}
+  .two figure{margin:0}
+  .two figure img{max-height:120mm}
+  .stats{break-inside:avoid}
+  .stat .v{font-size:20pt}
+  a{color:#000;border-bottom:none}
+  footer{break-inside:avoid}
+}
+</style>
+
+<div class="pdf-bar">
+  <span class="pdf-hint">Save as PDF</span>
+  <button class="pdf-btn" onclick="window.print()">Print / PDF</button>
+</div>
+
+<div class="sheet">
+
+<div class="cover page-break">
+  <div class="cover-rule"></div>
+  <div class="firm">
+    <span class="firm-name">{{ brand.company }}</span>
+    <span class="firm-addr">{{ brand.address }}</span>
+  </div>
+
+  <h1>Aeromag Survey &mdash;<br>{{ report.block or S.name }}</h1>
+  <p class="standfirst">
+    {%- if narrative.summary %}{{ narrative.summary|striptags|truncate(340) }}
+    {%- else %}Airborne magnetic survey of {{ S.area_acres|num(1) }} acres at {{ S.spacing_m|num(1) }} m line spacing{% if legal.available %}, {{ legal.description }}{% endif %} &mdash; acquisition, processing, interpretation and GIS deliverables.{% endif %}
+  </p>
+
+  {% if figures.location %}
+  <figure class="cover-fig">
+    <img src="{{ figures.location.data }}" alt="{{ figures.location.alt }}">
+  </figure>
+  {% endif %}
+
+  <dl class="cover-meta">
+    <div><dt>Survey</dt><dd>{{ S.name }}</dd></div>
+    {% if brand.client %}<div><dt>Issued to</dt><dd>{{ brand.client }}</dd></div>{% endif %}
+    <div><dt>Flown</dt><dd>{{ S.flown }}</dd></div>
+    <div><dt>Issued</dt><dd>{{ report.issued }}</dd></div>
+    <div><dt>Area</dt><dd>{{ S.area_acres|num(1) }} acres<br>{{ S.area_ha|num(1) }} ha</dd></div>
+    <div><dt>Line spacing</dt><dd>{{ S.spacing_m|num(1) }} m<br>{{ S.n_lines }} lines, {{ S.line_km|num(1) }} km</dd></div>
+    {% if legal.available %}<div><dt>Location</dt><dd>{{ legal.aliquot }} Sec. {{ legal.primary_section }}<br>T{{ legal.township }} R{{ legal.range }}</dd></div>{% endif %}
+    <div><dt>Report no.</dt><dd>{{ report.number }}<br>Revision {{ report.revision }}</dd></div>
+  </dl>
+</div>
+
+<div class="contents page-break">
+  <div class="h h-plain"><span class="num">&mdash;</span><div><h2>Contents</h2></div></div>
+  <nav class="toc">
+    {% for id, title, desc, grp in sections if grp == 'body' %}
+    <a href="#{{ id }}"><span class="n">{{ secno[id] }}</span><span class="t">{{ title|safe }}</span><span class="d">{{ desc|safe }}</span></a>
+    {% endfor %}
+    <a href="#appendices" class="grp"><span class="n">&mdash;</span><span class="t">Appendices</span><span class="d">Acquisition, verification and method</span></a>
+    {% for id, title, desc, grp in sections if grp == 'appendix' %}
+    <a href="#{{ id }}"><span class="n">{{ secno[id] }}</span><span class="t">{{ title|safe }}</span><span class="d">{{ desc|safe }}</span></a>
+    {% endfor %}
+  </nav>
+
+  <div class="contents-notes">
+  <div>
+  <h4>Report identity</h4>
+  <p style="font-size:14px;color:var(--ink-2)">This document is <b>{{ report.full }}</b>. The number is allocated once against the identity of the flight data: reprocessing this survey reissues the same number with the next revision letter, so every issue of {{ report.number }} describes the same flight. A re-fly would be allocated a new number. Every deliverable in this issue shares the filename stem <code>{{ report.stem }}</code>.</p>
+
+  </div>
+  <div>
+  <h4>Reading this report</h4>
+  <p style="font-size:14px;color:var(--ink-2)">Depths are stated twice wherever it matters: below the survey datum ({{ S.datum_m|num(0) }} m AMSL, the height the grids were reduced to) and below the ground surface, which is what matters for trenching or drilling. The two differ by the flight clearance{% if clearance.median_m %}, {{ clearance.median_m|num(1) }} m{% endif %}{% if clearance.measured %}, measured by the aircraft&rsquo;s own rangefinder{% endif %}. Where estimators disagree, the disagreement is shown rather than averaged.</p>
+  </div>
+  </div>
+</div>
+
+{# ------------------------------------------------------------------ 01 #}
+<section id="summary">
+  {% set _bh = (qc.get('coverage') or {}).get('boundary') or {} %}
+  {{ head('summary', 'Summary of findings',
+          ('%s flights, %s line-km and %s samples at %s m line spacing, covering %s of the client boundary’s %s acres.'
+           | format(S.n_flights, S.line_km|num(1), ingest.rows_survey|num(0), S.spacing_m|num(1),
+                    _bh.covered_acres|num(1), _bh.area_acres|num(1)))
+          if _bh.get('covered_pct') is not none else
+          ('%s flights, %s line-km and %s samples over %s acres at %s m line spacing.'
+           | format(S.n_flights, S.line_km|num(1), ingest.rows_survey|num(0), S.area_acres|num(1), S.spacing_m|num(1)))) }}
+
+  {% if narrative.summary %}
+  <div class="lede">{{ narrative.summary|safe }}</div>
+  {% else %}
+  <p class="lede">This survey covered {{ S.area_acres|num(1) }} acres on {{ S.n_lines }} lines at {{ S.spacing_m|num(1) }} m spacing, {% if levelling.has_crossovers %}and ties to {{ levelling.datum.rms_nT|num(2) }} nT at line crossings after levelling{% else %}with no tie lines flown and therefore no crossover statistic{% endif %}{% if not levelling.on_drape %} and reduction to a common datum{% else %}, gridded on the flown drape{% endif %}. The geological reading below has not yet been authored; the measurements stand on their own.</p>
+  {% endif %}
+
+  <div class="stats">
+    {% set _bc = (qc.get('coverage') or {}).get('boundary') or {} %}
+    {% if _bc.get('covered_pct') is not none %}
+    {# Where the block names the ground the client is paying for, the headline is #}
+    {# what fraction of THAT has data on it. On a survey that covered part of a    #}
+    {# lease, an unqualified acreage reads as a completed job.                     #}
+    {{ stat(_bc.covered_pct|num(1), '%', 'Of the client boundary covered',
+            '%s of %s acres within %s m of an observation; %s line-km on %s lines at %s m spacing'
+            |format(_bc.covered_acres|num(1), _bc.area_acres|num(1), _bc.within_m|num(1),
+                    S.line_km|num(1), S.n_lines, S.spacing_m|num(1))) }}
+    {% else %}
+    {{ stat(S.area_acres|num(1), 'acres', 'Area with data',
+            '%s ha, %s lines at %s m spacing, %s line-km'|format(S.area_ha|num(1), S.n_lines, S.spacing_m|num(1), S.line_km|num(1))) }}
+    {% endif %}
+    {% if has.channel and channel.length_m %}
+    {{ stat(channel.length_m|num(0), 'm', 'Feature length',
+            'Sinuosity %s · axis %s° · median width %s m'|format(channel.sinuosity|num(2), channel.azimuth|num(0), (channel.width_p10_50_90[1] if channel.width_p10_50_90 else 0)|num(0))) }}
+    {% endif %}
+    {% if has.depths and depths %}
+      {% set d0 = (depths|selectattr('tag','equalto','Quantitative')|list|first) or depths[0] %}
+      {{ stat(d0.below_ground|num(1) if d0.below_ground else d0.below_datum|num(1), 'm',
+              'Depth below ground' if d0.below_ground else 'Depth below datum',
+              '%s%s'|format(d0.label, ', from %s m measured clearance'|format(clearance.median_m|num(1)) if clearance.measured else '')) }}
+    {% endif %}
+    {% set xf = levelling.final.get('rms_nT') %}
+    {% if levelling.has_crossovers %}
+    {{ stat((xf if xf is not none else levelling.datum.rms_nT)|num(2), 'nT', 'Crossover RMS',
+            ('On the delivered points, from %s nT raw' if xf is not none else
+             ('After levelling on the flown drape, from %s nT raw' if levelling.on_drape else 'After levelling and continuation, from %s nT raw'))|format(levelling.before.rms_nT|num(1))) }}
+    {% else %}
+    {{ stat('none', '', 'Crossover RMS',
+            'No tie lines were flown, so the survey contains no line crossings and has no crossover statistic') }}
+    {% endif %}
+  </div>
+
+  {% if has.tonnage %}
+  {% set _blk = tonnage.domains[0] %}
+  <div class="note flat">
+    <span class="lab">Conceptual exploration target &mdash; not a Mineral Resource</span>
+    <p>The inverted susceptibility model implies <b>{{ _blk.magnetite_tonnes[0]|num(0) }} to {{ _blk.magnetite_tonnes[2]|num(0) }} tonnes of magnetite</b> (P50 {{ _blk.magnetite_tonnes[1]|num(0) }} t) beneath the {{ _blk.plan_area_acres|num(1) }} acres surveyed, at about {{ _blk.magnetite_grade_wt_pct[1]|num(2) }} wt%. This is a conceptual exploration target estimated with no drilling; it is not a Mineral Resource and must not be reported as one. Magnetite only &mdash; gold and PGE are invisible to this method. Full basis, assumptions and reporting status in section {{ secno.tonnage }}.</p>
+  </div>
+  {% endif %}
+
+  {% if figures.custom1 and narrative_captions.custom1_title %}
+  {{ fig('custom1', 'Fig 1.1', narrative_captions.custom1_title|default('Block-specific plate'),
+         narrative_captions.custom1|default('')) }}
+  {% endif %}
+
+  {% if narrative.findings %}
+  <h3>The findings</h3>
+  {{ narrative.findings|safe }}
+  {% endif %}
+
+  {% if figures.custom2 and narrative_captions.custom2_title %}
+  {{ fig('custom2', 'Fig 1.2', narrative_captions.custom2_title|default('Block-specific plate'),
+         narrative_captions.custom2|default('')) }}
+  {% endif %}
+
+  <h3>What the survey establishes on its own</h3>
+  <ul>
+    {% if not levelling.has_crossovers %}
+    <li><b>Levelling.</b> <b>No tie lines were flown</b>, so there are no line crossings, no crossover misfit and no levelling network. {{ qc.leveling.method }} was applied and levelled {{ qc.leveling.lines_levelled }} lines. A survey in this condition carries no internal check on its own consistency: any repeatability figure quoted elsewhere in this report has been obtained by another route and is described where it is quoted.</li>
+    {% else %}
+    <li><b>Levelling.</b> Crossover misfit fell from {{ levelling.before.rms_nT|num(1) }} nT to {{ levelling.after.rms_nT|num(1) }} nT after levelling{% if levelling.on_drape %} (the survey is gridded on its flown drape surface, so there is no continuation step){% else %}, and to <b>{{ levelling.datum.rms_nT|num(2) }} nT</b> after continuation to a common datum{% endif %}{% if levelling.final.get('rms_nT') is not none %}. On the points that were actually delivered &mdash; that is, after spike rejection &mdash; it is <b>{{ levelling.final.rms_nT|num(2) }} nT RMS</b>, {{ levelling.final.mean_abs_nT|num(2) }} nT mean absolute and {{ levelling.final.p90_abs_nT|num(2) }} nT at p90 over {{ levelling.final.n }} independent repeat observations. That last figure is the internal consistency any anomaly must be judged against; the two before it measure the levelling step alone, with the spikes still in{% endif %}.</li>
+    {% endif %}
+    {% if has.space_weather %}
+    <li><b>Space weather.</b> Planetary Kp reached {{ space_weather.kp_max_flight|num(2) }} during the flights &mdash; {{ space_weather.label }}, {{ space_weather.verdict }}{% if space_weather.kp_max_day and space_weather.kp_max_day > space_weather.kp_max_flight %}; {{ space_weather.kp_max_day|num(2) }} on the day as a whole{% endif %}.</li>
+    {% endif %}
+    {% if has.cultural %}
+    <li><b>Man-made sources.</b> {{ cultural.n }} candidate source{{ 's' if cultural.n != 1 }} tested; <b>{{ cultural.n_cultural }} classified man-made</b>. The strongest anomaly in the block is {{ cultural.max_anomaly_nT|num(1) }} nT against a {{ cultural.amplitude_floor_nT|num(0) }} nT threshold for culture at this flight height.</li>
+    {% endif %}
+    {% if has.terrain and terrain.fitted_scale is defined %}
+    <li><b>Topography.</b> Modelled at {{ terrain.assumed_susceptibility_si }} SI the relief would produce ±{{ terrain.modelled_amplitude_nT|num(0) }} nT; the data contain {{ terrain.fitted_scale|mul(100)|abs|num(0) }}% of that pattern, so the country rock is effectively non-magnetic and no terrain correction is warranted.</li>
+    {% endif %}
+    {% if has.audit %}
+    <li><b>Guideline compliance.</b> {{ audit.counts.pass }} pass, {{ audit.counts.marginal }} marginal, {{ audit.counts.fail }} fail, {{ audit.counts['not demonstrated'] }} not demonstrated across {{ audit.n_checks }} checks against the published UAV magnetics guidelines. Detail in section {{ secno.corrections }}.</li>
+    {% endif %}
+  </ul>
+
+  {% if narrative.recommendation %}
+  <div class="note">
+    <span class="lab">Recommendation</span>
+    {{ narrative.recommendation|safe }}
+  </div>
+  {% endif %}
+</section>
+
+{# ------------------------------------------------------------------ 02 #}
+<section id="location">
+  {{ head('location', 'Location and land position', legal.description if legal.available else 'Where the block is, on the ground.') }}
+
+  <div class="tw">
+    <table>
+      <caption>Land and coordinate position</caption>
+      <tbody>
+        {% if legal.available %}
+        <tr><td class="txt">Legal description</td><td class="txt"><b>{{ legal.description }}</b></td></tr>
+        {% endif %}
+        <tr><td class="txt">Projection</td><td class="txt">EPSG {{ S.epsg }}</td></tr>
+        <tr><td class="txt">Area with data</td><td class="txt">{{ S.area_acres|num(2) }} acres · {{ S.area_ha|num(2) }} ha{% set _cov = qc.get('coverage') or {} %}{% if _cov.get('covered_within_m') %}<br><span style="color:var(--mid);font-size:12px">ground within {{ _cov.covered_within_m|num(1) }} m &mdash; half a line spacing &mdash; of an observation. The mapped outline encloses {{ _cov.outline_acres|num(1) }} acres, including the collar drawn clear of the outermost line.</span>{% endif %}</td></tr>
+        {% set _b = (qc.get('coverage') or {}).get('boundary') or {} %}
+        {% if _b.get('covered_pct') is not none %}
+        <tr{% if _b.covered_pct < 95 %} class="em"{% endif %}><td class="txt">Coverage of the client boundary</td><td class="txt"><b>{{ _b.covered_acres|num(1) }} of {{ _b.area_acres|num(1) }} acres &mdash; {{ _b.covered_pct|num(1) }}%</b><br><span style="color:var(--mid);font-size:12px">{{ _b.file }}: ground within {{ _b.within_m|num(1) }} m of an observation. {{ _b.observations_inside_pct|num(1) }}% of the observations fall inside it; the rest are run-ins, turnarounds and transits over neighbouring ground.</span></td></tr>
+        {% endif %}
+        <tr><td class="txt">Survey geometry</td><td class="txt">{{ S.n_lines }} lines at <b>{{ S.spacing_m|num(1) }} m nominal spacing</b>, {{ S.along_line_m|num(2) }} m along-line sampling, {{ S.line_km|num(1) }} line-km</td></tr>
+        <tr><td class="txt">Grid datum</td><td class="txt">{{ S.datum_m|num(1) }} m AMSL, {{ S.cell_m|num(1) }} m cell</td></tr>
+        {% if legal.available %}
+        <tr><td class="txt">Cadastral source</td><td class="txt">{{ legal.source }}</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  {{ authored('setting') }}
+
+  {{ fig('locator', 'Fig ' ~ secno.location ~ '.1', 'Where the survey is.',
+         'Three nested views, each showing the next one&rsquo;s footprint: the state within the country, a 25-mile radius on a topographic base, and the block itself on satellite imagery.', 'full') }}
+  {{ fig('location', 'Fig ' ~ secno.location ~ '.2', 'Survey outline on the ground.',
+         'The flown boundary and every flight line over satellite imagery, with the cadastral grid. Surface features visible here &mdash; tracks, fences, structures &mdash; are what an anomaly must be checked against before it is called geology.') }}
+
+  <div class="note flat">
+    <span class="lab">On Google Earth</span>
+    <p>Google&rsquo;s imagery cannot be redistributed outside Google Earth itself, so the plates here use Esri World Imagery, which permits this use with attribution. To see these products on Google&rsquo;s own imagery, open <code>output/gis/kmz/{{ report.stem }}.kmz</code> in Google Earth: every grid renders there as a transparent overlay on Google&rsquo;s basemap, which is allowed.</p>
+  </div>
+</section>
+
+
+{# ------------------------------------------------------------------ #}
+<section id="maps">
+  {{ head('maps', 'Magnetic map suite', 'The full enhancement set was produced; these are the plates that carry the interpretation.') }}
+
+  {{ fig('shallow_img', 'Fig ' ~ secno.maps ~ '.1', 'Shallow residual over the ground.',
+         'The near-surface magnetic field laid semi-transparently on satellite imagery. This plate answers the question that comes first: is the anomaly following something visible on the surface?') }}
+
+  <div class="two">
+    {{ fig('shallow', 'Fig ' ~ secno.maps ~ '.2', 'Shallow residual.', 'What remains after removing everything that survives upward continuation &mdash; the near-surface component.') }}
+    {{ fig('residual', 'Fig ' ~ secno.maps ~ '.3', 'Residual magnetic intensity.', 'Levelled, continued to datum, IGRF and diurnal removed. Every filter below derives from this grid.') }}
+  </div>
+  <div class="two">
+    {{ fig('rtp', 'Fig ' ~ secno.maps ~ '.4', 'Reduced to pole.', 'At mid-latitude an anomaly peaks to one side of the body that makes it. RTP recentres the peak over its source.') }}
+    {{ fig('as', 'Fig ' ~ secno.maps ~ '.5', 'Analytic signal amplitude.', 'Peaks over source edges independent of magnetisation direction &mdash; the most reliable locator, and the basis for the picks.') }}
+  </div>
+  <div class="two">
+    {{ fig('tilt', 'Fig ' ~ secno.maps ~ '.6', 'Tilt derivative.', 'Amplitude-balanced, so weak shallow sources read as strongly as intense ones. Its zero contour approximates source edges and is what widths are measured from.') }}
+    {{ fig('susc', 'Fig ' ~ secno.maps ~ '.7', 'Apparent susceptibility.', 'Model-dependent &mdash; it assumes a slab of the configured thickness. Read as relative magnetisation strength, not an absolute SI value.') }}
+  </div>
+  {{ fig('uc', 'Fig ' ~ secno.maps ~ '.8', 'Upward continuation ladder.',
+         'A depth filter run visually. A source that persists to height is a real body at depth; line-parallel acquisition striping decays far faster.') }}
+</section>
+
+{% if has.channel %}
+{# ------------------------------------------------------------------ #}
+<section id="channel">
+  {{ head('channel', 'Channel: plan, long section, cross sections',
+          'Traced as a curve and measured at %s stations along its length.'|format(channel.n_stations)) }}
+
+  <p class="lede">A channel is not a set of points. Picking it as isolated anomalies throws away the three things that characterise it &mdash; where it runs, how wide it is, and how the depth changes along its length. It is traced here as a single continuous curve and measured every {{ (channel.length_m / channel.n_stations)|num(0) if channel.n_stations else '&mdash;' }} m along that curve.</p>
+
+  <div class="stats">
+    {{ stat(channel.length_m|num(0), 'm', 'Traced length', 'Continuous; %s measurement stations'|format(channel.n_stations)) }}
+    {% if channel.width_p10_50_90 %}
+    {{ stat(channel.width_p10_50_90[1]|num(0), 'm', 'Median width', 'Edge to edge, p10–p90 %s–%s m; measured at %s%% of stations'|format(channel.width_p10_50_90[0]|num(0), channel.width_p10_50_90[2]|num(0), (channel.measured_fraction*100)|num(0))) }}
+    {% endif %}
+    {{ stat(channel.sinuosity|num(2), '', 'Sinuosity', 'Length ÷ straight-line distance') }}
+    {{ stat(channel.azimuth|num(0), '°', 'Axis azimuth', 'Line azimuth was %s°'|format(qc.heading_error.azimuth|num(1) if qc.heading_error else '—')) }}
+  </div>
+
+  <h3>How the axis was traced</h3>
+  <p>The trace is a global optimisation, not a peak-follower. A peak-follower breaks at every saddle and wherever the ridge is momentarily weaker than a neighbouring high. Instead a Viterbi pass over across-strike offsets finds the single best continuous path through the whole block, so a weak stretch is bridged rather than abandoned. The path is found on the reduced-to-pole grid so that it lands over the source rather than beside it; amplitudes are then read from the untransformed grid.</p>
+
+  {{ fig('chanplan', 'Fig ' ~ secno.channel ~ '.1', 'Channel axis and section locations.',
+         'The traced axis, margins from the tilt zero contour, measurement stations and the cross-section lines, over the shallow residual and satellite imagery.') }}
+  {{ fig('chanlong', 'Fig ' ~ secno.channel ~ '.2', 'Long section down the channel axis.',
+         'Top: crest amplitude and analytic signal. Centre: width from tilt zero-crossings. Bottom: the inverted susceptibility section with the depth estimators overlaid and the ground surface marked.') }}
+
+  {% if has.sections %}
+  <h3>Cross sections</h3>
+  {{ fig('sectionpanel', 'Fig ' ~ secno.channel ~ '.3', 'All sections on shared scales.',
+         'Distance, depth and susceptibility are locked across every panel and each is centred on the axis crossing, which is what makes them comparable &mdash; plotted separately, a wide weak body and a narrow strong one look identical.') }}
+  {{ fig('fence', 'Fig ' ~ secno.channel ~ '.4', 'Fence diagram.',
+         'The same sections placed in along-channel order and viewed obliquely, so the body reads as a single form rather than being assembled mentally from separate sheets. Depth is exaggerated.') }}
+
+  {{ fig('iso', 'Fig ' ~ secno.channel ~ '.4b', 'Isometric view.',
+         'The same sections stood at their true positions and headings in three dimensions, on the ground surface, with the inverted susceptibility on each slab and the channel body drawn as a solid between the traced margins. Vertical exaggeration is stated on the plate.', 'full') }}
+
+  <h4>Individual sections</h4>
+  <p>Each section is drawn at true elevation. The top panel is the residual anomaly with the analytic signal; the middle panel is the modelled concentration &mdash; susceptibility averaged over the 0&ndash;10 m interval below ground and over the whole modelled column; the bottom panel is the ground surface (rangefinder-corrected elevation model), the sensor track above it, and the inverted susceptibility hung from the ground at its real depth, with the Euler and SPI depth estimators placed on the same elevation scale. Estimators that fall above the ground are not shown. The right-hand scale is depth below the mean ground level along that section.</p>
+  {{ fig('xsA', 'Fig ' ~ secno.channel ~ '.5', 'Section A.', 'Residual and analytic signal, concentration along the section, and the elevation section with ground, sensor track, susceptibility and depth estimators.') }}
+  {{ fig('xsC', 'Fig ' ~ secno.channel ~ '.6', 'Section C.', 'Mid-feature. Paired flanking lows either side of the crest are the signature of a discrete body rather than a broad gradient.') }}
+  {{ fig('xsE', 'Fig ' ~ secno.channel ~ '.7', 'Section E.', 'Toward the far end of the traced axis.') }}
+  {% endif %}
+</section>
+{% endif %}
+
+{% if has.depths %}
+{# ------------------------------------------------------------------ #}
+<section id="depth">
+  {{ head('depth', 'Depth model', 'Independent estimators, referenced to the ground surface where clearance is known.') }}
+
+  {% if clearance.median_m %}
+  <p class="lede">Because flight clearance is known, every depth can be stated where it is useful: below the ground you would stand on. The methods do not agree exactly, and the disagreement is informative rather than embarrassing &mdash; each measures a different property of the same body.</p>
+  {% endif %}
+
+  <div class="tw">
+    <table>
+      <caption>Depth estimates{% if has.channel %} along the traced axis{% endif %}</caption>
+      <thead><tr><th class="txt">Method</th><th>Below datum</th><th>Below ground</th><th class="txt">Basis</th><th class="txt">Confidence</th></tr></thead>
+      <tbody>
+        {% for d in depths %}
+        <tr{% if d.tag == 'Quantitative' %} class="em"{% endif %}>
+          <td class="txt">{{ d.label }}</td>
+          <td>{{ d.below_datum|num(1) }}{% if d.below_datum %} m{% endif %}</td>
+          <td>{% if d.below_ground %}<b>{{ d.below_ground|num(1) }} m</b>{% else %}&mdash;{% endif %}</td>
+          <td class="txt">{{ d.basis }}</td>
+          <td class="txt"><span class="tag {{ d.tag_class }}">{{ d.tag }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <p>All of these are constrained across strike by the {{ S.spacing_m|num(1) }} m line spacing: depth estimators read the anomaly&rsquo;s width, and a width sampled by several lines is well determined where one sampled by two would not be.</p>
+
+  <p><b>Euler is the number to quote.</b> It is validated in the test suite against synthetic spheres at 10, 25 and 50 m to better than 1%. SPI is mapped because its <i>pattern</i> ranks depths correctly, but the <code>depth = 1/k<sub>max</sub></code> identity holds strictly only for a contact; over a compact body it can be out by a factor of two.</p>
+
+  <div class="two">
+    {{ fig('spectrum', 'Fig ' ~ secno.depth ~ '.1', 'Radial power spectrum.', 'Spector-Grant depth from the slope of each straight segment. Separate segments mean separate source populations.') }}
+    {{ fig('euler', 'Fig ' ~ secno.depth ~ '.2', 'Euler solutions.', 'Accepted solutions coloured by depth. Clustering carries the meaning, not individual points.') }}
+  </div>
+
+  <div class="note flat">
+    <span class="lab">One number deliberately not given</span>
+    <p>No tonnage or volume figure is derived anywhere in this report. It would require a fill thickness the magnetics do not constrain and a grade the magnetics cannot see at all. Magnetics locates and shapes a target; it does not value it.</p>
+  </div>
+</section>
+{% endif %}
+
+{% if has.hotspots %}
+{# ------------------------------------------------------------------ #}
+<section id="hotspots">
+  {{ head('hotspots', 'Anomaly register', 'Discrete analytic-signal maxima, ordered by amplitude, in both coordinate systems.') }}
+
+  <div class="tw">
+    <table>
+      <caption>Picks &mdash; analytic-signal maxima{% if has.cultural %}, with cultural screening{% endif %}</caption>
+      <thead><tr><th class="txt">ID</th><th>Latitude</th><th>Longitude</th><th>Easting</th><th>Northing</th><th>AS<br>nT/m</th><th>Anomaly<br>nT</th>{% if clearance.median_m %}<th>Euler<br>below ground</th>{% endif %}<th>App. susc.<br>SI</th>{% if has.cultural %}<th class="txt">Cultural</th>{% endif %}</tr></thead>
+      <tbody>
+        {% for h in hotspots %}
+        <tr{% if loop.first %} class="em"{% endif %}>
+          <td class="txt">{{ h.id }}</td>
+          <td>{{ h.lat|num(6) }}</td><td>{{ h.lon|num(6) }}</td>
+          <td>{{ h.e|num(0) }}</td><td>{{ h.n|num(0) }}</td>
+          <td>{{ h.as_amplitude|num(2) }}</td>
+          <td>{{ h.anomaly_nT|signed(1) }}</td>
+          {% if clearance.median_m %}<td>{{ h.euler_depth_m|sub(clearance.median_m)|num(1) }}{% if h.euler_depth_m is number %} m{% endif %}</td>{% endif %}
+          <td>{{ h.susceptibility_si|num(4) }}</td>
+          {% if has.cultural %}<td class="txt">{% if h.cultural_flag %}<span class="tag bad">{{ h.cultural_flag }}</span>{% else %}<span class="tag ok">Clear</span>{% endif %}</td>{% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p>Coordinates are given in both UTM and geographic so they can be walked to directly. The same table is in <code>output/data/hotspots.csv</code> and as a shapefile in <code>output/gis/shp/hotspots.shp</code>.</p>
+</section>
+{% endif %}
+
+{% if has.nearsurface %}
+{# ------------------------------------------------------------------ #}
+{% set ns = nearsurface %}
+{% set nsb = ns.domains[0] %}
+{% set res = ns.resolution %}
+{% set strat = ns.stratigraphy %}
+<section id="nearsurface">
+  {{ head('nearsurface', 'Near surface: surface to %s m'|format(ns.interval_m[1]|num(0)),
+          'The first %s m (%s ft) below ground, reported separately from the survey as a whole.'
+          |format(ns.interval_m[1]|num(0), (ns.interval_m[1] * 3.28084)|num(0))) }}
+
+  <p class="lede">Mining the first few metres is a different question from finding a body at depth. This section reports only what the model places above {{ ns.interval_m[1]|num(0) }} m ({{ (ns.interval_m[1] * 3.28084)|num(0) }} ft) below ground &mdash; and states first what a survey flown at {{ res.clearance_m|num(1) }} m can actually resolve there, because that governs everything below it.</p>
+
+  <div class="note">
+    <span class="lab">Resolution in the shallow interval &mdash; read this first</span>
+    <p>Vertical resolution in potential-field methods is of the order of the distance from sensor to source. This survey flew at <b>{{ res.clearance_m|num(1) }} m above ground</b>, so it cannot separate beds thinner than roughly <b>{{ res.vertical_resolution_m|num(1) }} m</b> however finely the inversion is layered. Horizontally, the {{ res.line_spacing_m|num(1) }} m line spacing sets a limit of about <b>{{ res.horizontal_resolution_m|num(1) }} m</b>.</p>
+    {% if res.bed_thickness_m %}
+    <p>The reported bed is <b>{{ res.bed_thickness_m|num(1) }} m ({{ (res.bed_thickness_m * 3.28084)|num(0) }} ft) thick</b>, which is {{ res.ratio|num(2) }} times the survey's vertical resolution. <b>{{ 'It is therefore resolvable.' if res.bed_is_resolvable else 'It is therefore NOT resolvable by this survey.' }}</b> {% if not res.bed_is_resolvable %}The magnetics cannot see that bed as a distinct unit, cannot measure its thickness, and cannot confirm or deny its presence. Any statement about it in this section is about the interval it sits in, not about the bed itself.{% endif %}</p>
+    {% endif %}
+    <p>The depth slices below are the inversion&rsquo;s parameterisation, not resolved stratigraphy. They show where shallow material sits <i>laterally</i>, which is reasonably constrained; they do not show how it is layered <i>vertically</i>, which is not.</p>
+    <p><b>Look for the striping.</b> The shallow slices carry visible ridges parallel to the flight lines. That is the inversion being asked for detail finer than {{ res.line_spacing_m|num(1) }} m line spacing can supply, and it is a further reason to treat the shallow panels as indicative of position rather than of form. Tie lines and a tighter line spacing would reduce it.</p>
+  </div>
+
+  {% if strat and strat.top_m is not none %}
+  <h3>Reported stratigraphy</h3>
+  <p>The following was supplied as ground truth, not derived from the survey. It is recorded here so the geophysics can be read against it.</p>
+  <div class="tw">
+    <table>
+      <caption>Client-supplied stratigraphy</caption>
+      <tbody>
+        <tr><td class="txt">Target interval</td><td class="txt">{{ strat.top_m|num(2) }} &ndash; {{ strat.base_m|num(2) }} m ({{ (strat.top_m * 3.28084)|num(0) }} &ndash; {{ (strat.base_m * 3.28084)|num(0) }} ft) below ground</td></tr>
+        {% if strat.thickness_m %}<tr><td class="txt">Bed thickness</td><td class="txt">{{ strat.thickness_m|num(2) }} m ({{ (strat.thickness_m * 3.28084)|num(0) }} ft)</td></tr>{% endif %}
+        {% if strat.description %}<tr><td class="txt">Description</td><td class="txt">{{ strat.description }}</td></tr>{% endif %}
+        {% if strat.overburden_m %}<tr><td class="txt">Overburden to target</td><td class="txt">{{ strat.overburden_m|num(2) }} m ({{ (strat.overburden_m * 3.28084)|num(0) }} ft)</td></tr>{% endif %}
+      </tbody>
+    </table>
+  </div>
+  <div class="note flat">
+    <span class="lab">On cementation</span>
+    <p>Cement in a sand is normally carbonate or silica, and neither is magnetic. <b>A magnetic survey cannot detect cementation at all</b>, at any flight height. It can only see magnetite within the cemented interval, and only then as part of a thicker package. Confirming the bed, its continuity and its induration requires test pits, a shallow drill, or a method that responds to porosity and moisture &mdash; ground-penetrating radar or a shallow electromagnetic survey.</p>
+  </div>
+  {% endif %}
+
+  <h3>What sits in the near-surface interval</h3>
+
+  <div class="stats">
+    {{ stat(nsb.magnetite_tonnes[1]|num(0), 't', 'Magnetite, 0&ndash;%s m'|format(ns.interval_m[1]|num(0)),
+            'P10&ndash;P90 %s&ndash;%s t over %s acres'|format(nsb.magnetite_tonnes[0]|num(0), nsb.magnetite_tonnes[2]|num(0), nsb.plan_area_acres|num(1))) }}
+    {% if has.tonnage %}
+    {{ stat((nsb.magnetite_tonnes[1] / tonnage.domains[0].magnetite_tonnes[1] * 100)|num(1), '%',
+            'Share of the total', 'The rest of the model puts %s t deeper than %s m'
+            |format((tonnage.domains[0].magnetite_tonnes[1] - nsb.magnetite_tonnes[1])|num(0), ns.interval_m[1]|num(0))) }}
+    {% endif %}
+    {{ stat(nsb.magnetite_grade_wt_pct[1]|num(3), 'wt %', 'Magnetite content', 'Within the material above cut-off') }}
+    {{ stat(nsb.n_layers_in_window, '', 'Model layers in the interval', 'Inversion layers placed below ground, not below the flight datum') }}
+  </div>
+
+  <div class="tw">
+    <table>
+      <caption>Near surface, 0&ndash;{{ ns.interval_m[1]|num(0) }} m below ground &mdash; conceptual exploration target</caption>
+      <thead><tr><th class="txt">Domain</th><th>Area<br>acres</th><th>Magnetite, t<br>P10 &ndash; P50 &ndash; P90</th><th>Magnetite<br>wt %</th><th>Material<br>Mt, P50</th></tr></thead>
+      <tbody>
+        {% for d in ns.domains %}
+        <tr{% if d.kind != 'hotspot' %} class="em"{% endif %}>
+          <td class="txt">{{ d.domain }}</td>
+          <td>{{ d.plan_area_acres|num(1) }}</td>
+          <td>{{ d.magnetite_tonnes[0]|num(0) }} &ndash; <b>{{ d.magnetite_tonnes[1]|num(0) }}</b> &ndash; {{ d.magnetite_tonnes[2]|num(0) }}</td>
+          <td>{{ d.magnetite_grade_wt_pct[1]|num(3) }}</td>
+          <td>{{ (d.material_tonnes[1] / 1000000)|num(2) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if ns.target_interval %}
+  <div class="tw">
+    <table>
+      <caption>Within the reported target interval only, {{ strat.top_m|num(2) }}&ndash;{{ strat.base_m|num(2) }} m ({{ (strat.top_m * 3.28084)|num(0) }}&ndash;{{ (strat.base_m * 3.28084)|num(0) }} ft)</caption>
+      <thead><tr><th class="txt">Domain</th><th>Area<br>acres</th><th>Magnetite, t<br>P10 &ndash; P50 &ndash; P90</th></tr></thead>
+      <tbody>
+        {% for d in ns.target_interval %}
+        {% if d.kind != 'hotspot' %}
+        <tr class="em"><td class="txt">{{ d.domain }}</td><td>{{ d.plan_area_acres|num(1) }}</td>
+          <td>{{ d.magnetite_tonnes[0]|num(0) }} &ndash; <b>{{ d.magnetite_tonnes[1]|num(0) }}</b> &ndash; {{ d.magnetite_tonnes[2]|num(0) }}</td></tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {{ fig('nearmap', 'Fig ' ~ secno.nearsurface ~ '.1', 'The near-surface interval as one map.',
+         'Thickness-weighted mean of the inverted susceptibility over the first ' ~ (ns.interval_m[1]|num(0)) ~ ' m below ground, on the ground it was flown over, with the traced axis and margins and the picks (man-made ones marked). Where the shallow material sits laterally is reasonably constrained; how it is layered is not, so read this plate for position, not thickness.', 'full') }}
+  {{ fig('neariso', 'Fig ' ~ secno.nearsurface ~ '.1b', 'The near-surface interval in three dimensions.',
+         'The ground surface coloured by the same 0&ndash;' ~ (ns.interval_m[1]|num(0)) ~ ' m mean susceptibility, the base of the interval as a sheet ' ~ (ns.interval_m[1]|num(0)) ~ ' m below it, the traced axis on the surface and the picks as pins. Vertical exaggeration is stated on the plate.', 'full') }}
+  {{ fig('nearsurface', 'Fig ' ~ secno.nearsurface ~ '.2', 'Susceptibility through the near-surface interval, layer by layer.',
+         'Depth slices below ground, with the traced axis and picks for reference, and the depth profile of magnetite at right. The profile is the honest picture of the vertical distribution &mdash; and of how little of the material the model places in the shallow interval.') }}
+
+  <h3>What this means for near-surface extraction</h3>
+
+  {% if has.tonnage and (nsb.magnetite_tonnes[1] / tonnage.domains[0].magnetite_tonnes[1]) < 0.15 %}
+  <div class="note">
+    <span class="lab">The magnetics does not support a near-surface target</span>
+    <p>The model places only <b>{{ (nsb.magnetite_tonnes[1] / tonnage.domains[0].magnetite_tonnes[1] * 100)|num(1) }}% of the block&rsquo;s magnetite above {{ ns.interval_m[1]|num(0) }} m</b>. That is not an artefact of how the inversion was set up: two of the three independent depth estimators agree, placing the source well below the near-surface interval.</p>
+    <p>Vertical partitioning is the weakest inference an inversion makes, so this is a conclusion to test rather than to bank &mdash; but it is what the data say, and it points the same way from three directions.</p>
+  </div>
+  {% endif %}
+
+  {% if has.depths %}
+  <div class="tw">
+    <table>
+      <caption>Independent depth estimators, as a cross-check on the shallow result</caption>
+      <thead><tr><th class="txt">Method</th><th>Depth below ground, P50</th><th class="txt">Inside the near-surface interval?</th></tr></thead>
+      <tbody>
+        {% for d in depths %}
+        {% if d.below_ground %}
+        <tr><td class="txt">{{ d.label }}</td><td>{{ d.below_ground|num(1) }} m</td>
+          <td class="txt">{% if d.below_ground <= ns.interval_m[1] %}<span class="tag ok">Yes</span>{% else %}<span class="tag bad">No &mdash; {{ (d.below_ground - ns.interval_m[1])|num(1) }} m below it</span>{% endif %}</td></tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <h3>What would answer the near-surface question properly</h3>
+  <p>A drone survey at {{ res.clearance_m|num(1) }} m is the wrong instrument for a {{ res.bed_thickness_m|num(1) if res.bed_thickness_m else 2 }} m bed in the first {{ ns.interval_m[1]|num(0) }} m. That is a statement about geometry, not about this survey&rsquo;s quality. Three options, cheapest first:</p>
+  <ul>
+    <li><b>Test pits or a shallow auger, on the axis.</b> The interval is within reach of a backhoe. Two or three pits settle the presence, thickness and induration of the bed, and give material for assay &mdash; which is the only route to a grade of anything payable.</li>
+    <li><b>A ground magnetic survey</b> at 1 m sensor height on a 5&ndash;10 m grid over the strongest part of the axis. Vertical resolution improves from {{ res.vertical_resolution_m|num(1) }} m to about 1 m, which <b>does</b> resolve a {{ res.bed_thickness_m|num(1) if res.bed_thickness_m else 2 }} m bed. A day of walking covers several hectares.</li>
+    <li><b>Ground-penetrating radar or shallow EM</b> if the cemented bed itself is the target. These respond to porosity, moisture and induration &mdash; the properties that make the bed a bed &mdash; where magnetics responds only to magnetite.</li>
+  </ul>
+
+  <div class="note flat">
+    <span class="lab">What this section is not</span>
+    <p>The quantities above carry the same reporting status as those in section {{ secno.tonnage if secno.tonnage else '&mdash;' }}: a conceptual exploration target, estimated with no drilling, not a Mineral Resource under JORC or NI 43-101. The near-surface figures are the <i>least</i> reliable in this report, because they depend on the vertical distribution the inversion chose, and that is precisely what a survey at this height constrains least.</p>
+  </div>
+</section>
+{% endif %}
+
+{% if has.tonnage %}
+{# ------------------------------------------------------------------ #}
+<section id="tonnage">
+  {{ head('tonnage', 'Magnetite volume and exploration target',
+          'Quantities estimated from the inverted susceptibility model. Read the status below before the numbers.') }}
+
+  <div class="note">
+    <span class="lab">Reporting status &mdash; conceptual exploration target</span>
+    <p>{{ tonnage.compliance }}</p>
+  </div>
+
+  <h3>What a magnetic survey can and cannot constrain</h3>
+  <p>The quantities below are not a resource estimate and cannot become one without drilling. What follows sets out exactly which parts are well determined and which are not, because the difference decides how the numbers may be used.</p>
+
+  <dl class="defs">
+    <dt>Well constrained &mdash; the total susceptibility integral</dt>
+    <dd>The far field of a body is made of its total induced magnetic moment, so the volume integral of susceptibility is the single best determined quantity a magnetic survey yields. Susceptibility is linear in magnetite content for dispersed grains, so <code>&int;&kappa;&nbsp;dV / c</code> is a direct estimate of magnetite <i>volume</i> &mdash; with no cut-off to argue about, and independent of how the inversion chose to distribute the material.</dd>
+    <dt>Poorly constrained &mdash; susceptibility against thickness</dt>
+    <dd>A thin strongly magnetic layer and a thick weakly magnetic one produce identical fields. Only the product is observable. The depth estimators in section {{ secno.depth if secno.depth else '&mdash;' }} break the tie, so the tonnage uncertainty is inherited almost entirely from the depth model. This is why the range below is wide, and why a narrow range from magnetics alone would be the wrong answer.</dd>
+    <dt>Not measured at all &mdash; anything non-magnetic</dt>
+    <dd>{{ tonnage.proxy_note }}</dd>
+  </dl>
+
+  <h3>Estimated quantities by domain</h3>
+  <p>Every figure is a P10&ndash;P50&ndash;P90 range from a {{ tonnage.assumptions.n_draws|num(0) }}-draw Monte Carlo over the stated uncertainties. Domains are confined to the flown outline{% if not tonnage.confined_to_outline %} &mdash; <b>except that the survey boundary was unavailable for this run, so block figures cover the full model grid and are overstated</b>{% endif %}.</p>
+
+  <div class="tw">
+    <table>
+      <caption>Magnetite &mdash; conceptual exploration target, not a Mineral Resource</caption>
+      <thead>
+        <tr><th class="txt">Domain</th><th>Area<br>acres</th><th>Area<br>ha</th>
+            <th>Magnetite, tonnes<br>P10 &ndash; P50 &ndash; P90</th>
+            <th>Magnetite<br>wt %</th>
+            <th>Material above cut-off<br>Mt, P50</th></tr>
+      </thead>
+      <tbody>
+        {% for d in tonnage.domains %}
+        <tr{% if d.kind != 'hotspot' %} class="em"{% endif %}>
+          <td class="txt">{{ d.domain }}</td>
+          <td>{{ d.plan_area_acres|num(1) }}</td>
+          <td>{{ d.plan_area_ha|num(1) }}</td>
+          <td>{{ d.magnetite_tonnes[0]|num(0) }} &ndash; <b>{{ d.magnetite_tonnes[1]|num(0) }}</b> &ndash; {{ d.magnetite_tonnes[2]|num(0) }}</td>
+          <td>{{ d.magnetite_grade_wt_pct[1]|num(3) }}</td>
+          <td>{{ (d.material_tonnes[1] / 1000000)|num(2) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% set blk = tonnage.domains[0] %}
+  {% set chn = (tonnage.domains|selectattr('kind','equalto','channel')|list|first) %}
+  {% if chn %}
+  <div class="note flat">
+    <span class="lab">The result that matters</span>
+    <p>The channel corridor holds <b>{{ (chn.magnetite_tonnes[1] / blk.magnetite_tonnes[1] * 100)|num(0) }}% of the block&rsquo;s magnetite in {{ (chn.plan_area_ha / blk.plan_area_ha * 100)|num(0) }}% of its area</b>. That concentration ratio is the quantitative form of the interpretation, and it does not depend on the absolute tonnage being right &mdash; the same uncertainties scale both figures, so the ratio survives errors that the tonnage does not.</p>
+  </div>
+  {% endif %}
+
+  <h3>Assumptions</h3>
+  <p>Every number below is chosen rather than measured. They are listed so a reader can substitute their own and rescale the result, which is linear in all of them except depth.</p>
+
+  <div class="tw">
+    <table>
+      <caption>Inputs that are assumed, not measured</caption>
+      <thead><tr><th class="txt">Assumption</th><th>Value</th><th class="txt">Basis and effect</th></tr></thead>
+      <tbody>
+        <tr><td class="txt">Susceptibility per unit magnetite</td><td>{{ tonnage.assumptions.clark_coeff }} SI</td><td class="txt">Clark (1997), magnetic petrophysics. Literature range {{ tonnage.assumptions.clark_range[0] }}&ndash;{{ tonnage.assumptions.clark_range[1] }} depending on grain size and shape; that spread is carried through the Monte Carlo. Magnetite tonnage scales inversely with it.</td></tr>
+        <tr><td class="txt">Host bulk density</td><td>{{ tonnage.assumptions.rho_host }} t/m&sup3;</td><td class="txt">In-situ saturated clastic fill, range {{ tonnage.assumptions.rho_host_range[0] }}&ndash;{{ tonnage.assumptions.rho_host_range[1] }}. Affects material tonnage and grade, not magnetite tonnage.</td></tr>
+        <tr><td class="txt">Magnetite density</td><td>{{ tonnage.assumptions.rho_magnetite }} t/m&sup3;</td><td class="txt">Mineral constant, not an assumption in any meaningful sense.</td></tr>
+        <tr class="em"><td class="txt">Cut-off susceptibility</td><td>{{ tonnage.assumptions.cutoff_si }} SI</td><td class="txt">Defines &ldquo;material&rdquo;. Arbitrary and disclosed. <b>The magnetite tonnage does not depend on it</b> &mdash; only the material tonnage and therefore the grade do.</td></tr>
+        <tr class="em"><td class="txt">Depth uncertainty</td><td>&plusmn;{{ tonnage.assumptions.depth_uncertainty_pct|num(0) }}%</td><td class="txt">From the spread between the independent depth estimators. <b>The dominant term</b>, through the depth-amplitude trade-off.</td></tr>
+        <tr><td class="txt">Susceptibility uncertainty</td><td>&plusmn;{{ tonnage.assumptions.susceptibility_uncertainty_pct|num(0) }}%</td><td class="txt">Inversion non-uniqueness at fixed depth.</td></tr>
+        <tr><td class="txt">Plan area uncertainty</td><td>&plusmn;{{ tonnage.assumptions.area_uncertainty_pct|num(0) }}%</td><td class="txt">Sensitivity of the domain boundary to the contour threshold.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>What would narrow the range</h3>
+  <p>The P90 is roughly {{ (blk.magnetite_tonnes[2] / blk.magnetite_tonnes[0])|num(1) }} times the P10. That spread is a property of the method, not a defect in this survey, and only physical sampling closes it:</p>
+  <ul>
+    <li><b>Drill or trench two or three holes on the axis</b> and log magnetic susceptibility down-hole. This measures the susceptibility-thickness pair directly and collapses the dominant uncertainty in one step.</li>
+    <li><b>Assay those samples.</b> If the target is a heavy-mineral or precious-metal concentration, this establishes the magnetite-to-payable ratio, which magnetics cannot supply at any survey density. Without it there is no path from these numbers to a metal quantity.</li>
+    <li><b>Measure in-situ bulk density</b> on the same samples, replacing the assumed host density.</li>
+    <li><b>Fly tie lines</b> to tighten the levelling, which tightens the inversion and therefore the susceptibility integral.</li>
+  </ul>
+
+  <div class="note">
+    <span class="lab">How this may and may not be used</span>
+    <p>These figures are a <b>target for further exploration</b> &mdash; they justify a drill programme and help site it. They are not a valuation input, they are not a Mineral Resource, and they must not be presented to an investor or a regulator as either. Any public disclosure of a quantity derived from them requires the wording at the head of this section to travel with it, and a Competent or Qualified Person to take responsibility for it.</p>
+  </div>
+</section>
+{% endif %}
+
+{% if has.cultural %}
+{# ------------------------------------------------------------------ #}
+<section id="culture">
+  {{ head('culture', 'Metallic and man-made object scan', 'Vehicles, casing, pipe, fence and cable &mdash; screened for.') }}
+
+  <p class="lede">Steel is thousands of times more magnetic than anything in a sedimentary target. A single vehicle or a length of abandoned casing outruns the target by an order of magnitude, and left unlabelled it becomes the strongest &ldquo;anomaly&rdquo; in the survey and the first thing anyone digs. {{ cultural.n }} candidate source{{ 's' if cultural.n != 1 }} were tested; <b>{{ cultural.n_cultural }} classified man-made</b>.</p>
+
+  <div class="stats">
+    {{ stat(cultural.n, '', 'Candidates tested', 'Every analytic-signal cluster above the 96th percentile') }}
+    {{ stat(cultural.n_cultural, '', 'Classified man-made', (cultural.by_class|list|join(', ')) if cultural.by_class else '') }}
+    {{ stat(cultural.max_anomaly_nT|num(1), 'nT', 'Strongest anomaly', 'Against a %s nT threshold for culture at this height'|format(cultural.amplitude_floor_nT|num(0))) }}
+    {% if clearance.median_m %}
+    {{ stat(clearance.median_m|num(1), 'm', 'Resolution floor', 'Set by flight clearance — see below') }}
+    {% endif %}
+  </div>
+
+  <h3>Which tests were used, and which were deliberately not</h3>
+  <dl class="defs">
+    <dt>Amplitude</dt><dd>A vehicle or a string of casing produces hundreds to thousands of nT; rock produces tens. This is the strongest test.</dd>
+    <dt>Depth</dt><dd>Culture sits <i>on</i> the ground. With clearance known, a well-constrained solution at zero depth below surface is not geology.</dd>
+    <dt>Straightness</dt><dd>Long, thin and dead straight is pipe, fence or buried cable. No sedimentary body reproduces it.</dd>
+  </dl>
+  <p>Two tempting tests were excluded as evidence, because at this flight height they fire on everything and would flag the whole survey:</p>
+  <ul>
+    <li><b>Dipolarity.</b> At mid to high inclination every source has a paired high and low, geological ones included.</li>
+    <li><b>Sharpness.</b> Anomaly width is bounded below by flight clearance{% if clearance.median_m %}: at {{ clearance.median_m|num(1) }} m a steel drum and a {{ clearance.median_m|num(0) }} m geological body produce anomalies of nearly the same width{% endif %}, so shape below that scale carries no information.</li>
+  </ul>
+
+  <div class="note">
+    <span class="lab">How to read this result</span>
+    {% if cultural.n_cultural == 0 %}
+    <p>&ldquo;No culture found&rdquo; means <b>nothing in the block reached culture-scale amplitude</b>. It is not proof that the ground is clean. {% if clearance.median_m %}At {{ clearance.median_m|num(1) }} m clearance{% endif %} and {{ S.spacing_m|num(1) }} m line spacing the survey cannot resolve small surface metal as a shape, and a compact object lying between two lines is sampled weakly by both. What it does rule out is anything large enough to have produced the mapped anomaly: a pipeline, a casing string, a graded road with magnetic aggregate, or a vehicle.</p>
+    {% else %}
+    <p>{{ cultural.n_cultural }} source{{ 's' if cultural.n_cultural != 1 }} met the criteria for man-made origin. Any pick coinciding with one is flagged in the register above; those anomalies should not be treated as geological targets without ground inspection.</p>
+    {% endif %}
+  </div>
+
+  {{ fig('as_img', 'Fig ' ~ secno.culture ~ '.1', 'Analytic signal over the ground.',
+         'Cultural sources appear as tight, intense spots lying directly on tracks, structures or fence lines. This plate is the independent visual check on the classification above.') }}
+</section>
+{% endif %}
+
+{# ------------------------------------------------------------------ #}
+{% if has.northern %}
+<section id="northern">
+  {{ head('northern', 'The northern area', 'The part of the block that behaves differently, and why that matters.') }}
+  {{ narrative.northern|safe }}
+</section>
+
+{# ------------------------------------------------------------------ #}
+{% endif %}
+<section id="interpretation">
+  {{ head('interpretation', 'Interpretation', 'What the data supports, and what it rules out.') }}
+
+  {% if narrative.interpretation %}
+  {{ narrative.interpretation|safe }}
+  {% else %}
+  <div class="note">
+    <span class="lab">Interpretation not yet authored</span>
+    <p>No geological interpretation has been written for this survey. The measurements in the preceding sections stand on their own and are complete; what is missing is the reading of them &mdash; what the anomaly <i>is</i>, in the context of the local geology, which is a judgement the processing cannot make.</p>
+    <p>To add it, create <code>narrative.md</code> beside the survey config with a <code>## interpretation</code> heading and reissue. The report number stays the same and the revision letter advances.</p>
+  </div>
+  {% endif %}
+
+  <h3>What the survey rules out on its own</h3>
+  <ul>
+    {% if has.cultural and cultural.n_cultural == 0 %}
+    <li><b>Man-made metal.</b> The strongest anomaly is {{ cultural.max_anomaly_nT|num(1) }} nT against a {{ cultural.amplitude_floor_nT|num(0) }} nT culture threshold. No compact metallic and no linear cultural features were classified.</li>
+    {% endif %}
+    {% if has.terrain and terrain.fitted_scale is defined %}
+    <li><b>The topography.</b> Only {{ terrain.fitted_scale|mul(100)|abs|num(0) }}% of the modelled terrain effect is present in the data; the host rock is effectively non-magnetic.</li>
+    {% endif %}
+    {% if has.space_weather and not space_weather.storm %}
+    <li><b>A magnetic storm.</b> Planetary Kp stayed at {{ space_weather.kp_max_flight|num(2) }} through the flights, and the observatory record agrees.</li>
+    {% endif %}
+    <li><b>Acquisition artefact.</b> {% if levelling.has_crossovers %}Crossovers tie to {{ levelling.datum.rms_nT|num(2) }} nT and microlevelling{% else %}No tie lines were flown, so there is no crossover figure to test an anomaly against; microlevelling{% endif %} removed only {{ levelling.microlevel.rms_removed_nT|num(2) }} nT RMS of line-parallel striping &mdash; an anomaly an order of magnitude above those figures is not a levelling residue.</li>
+  </ul>
+</section>
+
+{# ------------------------------------------------------------------ #}
+{% if has.next_flights %}
+<section id="nextflights">
+  {{ head('nextflights', 'Next flights', 'Ground worth going back for, at the spacing that would answer it.') }}
+
+  {% if next_flights %}
+  <div class="stats">
+    {{ stat(nextflights_cfg.spacing_m|num(0), 'm', 'Traverse spacing', 'against ' ~ resolution.line_spacing_m|num(0) ~ ' m flown') }}
+    {{ stat(nextflights_cfg.height_m|num(0), 'm', 'Drape clearance', 'against ' ~ clearance.median_m|num(0) ~ ' m flown') }}
+    {{ stat(nextflights_cfg.tie_spacing_m|num(0), 'm', 'Tie spacing', 'ties cross the traverses at 90&deg;') }}
+    {{ stat(next_flights|sum(attribute='line_km')|num(1), 'km', 'Line-km proposed', next_flights|length ~ ' blocks, ' ~ next_flights|sum(attribute='area_acres')|num(0) ~ ' acres') }}
+    {{ stat(next_flights|sum(attribute='sorties'), '', 'Sorties', 'at ' ~ nextflights_cfg.speed_ms|num(0) ~ ' m/s, ' ~ nextflights_cfg.endurance_min|num(0) ~ ' min usable') }}
+  </div>
+  {% endif %}
+
+  {% if narrative.nextflights %}{{ narrative.nextflights|safe }}{% endif %}
+
+  {% if next_flights %}
+  {{ fig('nextflights', 'Figure ' ~ secno['nextflights'] ~ '.1', 'Areas to investigate.',
+         'Proposed blocks drawn at their real traverse and tie spacing over the shallow residual, so the geometry can be judged against the width of what it has to resolve.', 'full') }}
+  <h3>What each block is for</h3>
+  <table>
+    <thead><tr><th>Block</th><th class="txt">What it is for</th><th>Size</th><th>Traverses</th><th>Ties</th><th>Line-km</th><th>Sorties</th></tr></thead>
+    <tbody>
+    {% for b in next_flights %}
+      <tr>
+        <td><b>{{ b.id }}</b></td>
+        <td class="txt"><b>{{ b.name }}</b>{% if b.why %}<br><span style="color:var(--mid);font-size:12px">{{ b.why }}</span>{% endif %}</td>
+        <td>{{ b.size_m[0]|num(0) }} &times; {{ b.size_m[1]|num(0) }} m</td>
+        <td>{{ b.n_traverses }} @ {{ b.line_azimuth|num(0) }}&deg;</td>
+        <td>{{ b.n_ties }} @ {{ b.tie_azimuth|num(0) }}&deg;</td>
+        <td>{{ b.line_km|num(1) }}</td>
+        <td>{{ b.sorties }}</td>
+      </tr>
+    {% endfor %}
+      <tr>
+        <td><b>Total</b></td>
+        <td class="txt"><b>{{ next_flights|length }} blocks</b></td>
+        <td><b>{{ next_flights|sum(attribute='area_acres')|num(0) }} acres</b></td>
+        <td>&mdash;</td><td>&mdash;</td>
+        <td><b>{{ next_flights|sum(attribute='line_km')|num(1) }}</b></td>
+        <td><b>{{ next_flights|sum(attribute='sorties') }}</b></td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="sub">Line-km include a {{ ((nextflights_cfg.turn_overhead - 1) * 100)|num(0) }} per cent turnaround overhead. Sorties are computed from {{ nextflights_cfg.speed_ms|num(0) }} m/s and {{ nextflights_cfg.endurance_min|num(0) }} usable minutes per battery &mdash; the figures this block actually flew, not the datasheet.</p>
+  {% endif %}
+</section>
+
+{# ------------------------------------------------------------------ #}
+{% endif %}
+
+{% if has.platform %}
+<section id="platform">
+  {{ head('platform', 'The aircraft and the sensor',
+          'What the airframe and magnetometer in use make possible, what they are
+           currently costing, and the improvements that follow from the equipment
+           rather than from the survey design.') }}
+  {{ narrative.platform|safe }}
+</section>
+{% endif %}
+<section id="limits">
+  {{ head('limits', 'Limitations and what would change this', 'Stated plainly, each with the test that would resolve it.') }}
+
+  {% if narrative.limitations %}
+  {{ narrative.limitations|safe }}
+  {% endif %}
+
+  {% if has.channel and channel.azimuth and qc.heading_error and (channel.azimuth - qc.heading_error.azimuth)|abs < 20 %}
+  <div class="note">
+    <span class="lab">The anomaly trends with the flight lines</span>
+    <p>Lines were flown at {{ qc.heading_error.azimuth|num(1) }}°; the mapped axis runs at {{ channel.azimuth|num(0) }}°. Line-parallel elongation is also the signature of residual corrugation, so the two are geometrically confounded. Three things argue for a real source &mdash; {% if levelling.has_crossovers %}the anomaly is far above the {{ levelling.datum.rms_nT|num(2) }} nT crossover RMS{% else %}the anomaly is far above the survey's noise floor{% endif %}, it survives upward continuation, and decorrugation removed only {{ levelling.microlevel.rms_removed_nT|num(2) }} nT RMS. The clean test is <b>a handful of tie lines flown across the axis at roughly 70°</b>: under an hour of flying, and it settles the question outright.</p>
+  </div>
+  {% endif %}
+
+  {% set tie = audit.checks|selectattr('check','equalto','Tie lines')|list|first if has.audit else none %}
+  {% if tie and tie.status == 'fail' %}
+  <div class="note">
+    <span class="lab">{% if tie_lines.applied %}Too few tie lines{% else %}No tie lines were flown{% endif %}</span>
+    <p>{{ tie.measured|capitalize }}. {{ tie.note|capitalize }}. {% if tie_lines.applied and tie_lines.orphan_lines %}With this few ties, {{ tie_lines.orphan_lines|length }} lines crossed none and had to be levelled by their neighbours rather than by the network. {% endif %}This is a published tolerance rather than an interpretive doubt, and it is the single highest-value change to make on the next flight.</p>
+  </div>
+  {% endif %}
+
+  {% if clearance.median_m and not clearance.measured %}
+  <div class="note">
+    <span class="lab">Clearance is modelled, not measured</span>
+    <p>No flight logs were supplied, so clearance comes from a public elevation model. Those carry several metres of vertical error, which propagates directly into every below-ground depth in this report. <b>Supplying the aircraft&rsquo;s dataflash logs removes this entirely</b> and costs nothing.</p>
+  </div>
+  {% elif clearance.coverage_pct and clearance.coverage_pct < 99 %}
+  <div class="note">
+    <span class="lab">Part of the survey has no flight log</span>
+    <p>Clearance is measured directly for {{ clearance.coverage_pct|num(0) }}% of observations. The remainder uses an elevation model shifted by the bias measured on the logged portion &mdash; defensible, but it assumes the bias is constant across the block, and a model bias need not be. <b>Logging every flight removes the assumption</b> and costs nothing.</p>
+  </div>
+  {% endif %}
+
+  <h4>Smaller notes</h4>
+  <ul>
+    {% if base.distance_km and base.distance_km > 100 %}
+    <li>The base station is {{ base.distance_km|num(0) }} km away at {{ base.observatory }}. Coverage was {{ base.coverage_pct|num(0) }}% and the period was {{ base.activity }}, so this is acceptable here, but a local base station is better whenever absolute level matters.</li>
+    {% endif %}
+    {% if qc.heading_error %}
+    <li>The {{ qc.heading_error.delta_nT|abs|num(1) }} nT forward-versus-reverse heading difference is small and was corrected, but it sets a floor on how finely the levelling can be trusted.</li>
+    {% endif %}
+    {% set sp = audit.checks|selectattr('check','equalto','Traverse spacing regularity')|list|first if has.audit else none %}
+    {% if sp and sp.status != 'pass' %}
+    <li>Line spacing was {{ S.spacing_m|num(1) }} m nominal, but measured traverse separation is {{ sp.measured }} &mdash; the lines are not perfectly equidistant, which the guideline asks for. Negligible for a wide target; it would matter for anything near the resolution limit.</li>
+    {% endif %}
+    {% if has.channel and channel.measured_fraction and channel.measured_fraction < 0.95 %}
+    <li>Width was measurable at {{ channel.measured_fraction|mul(100)|num(0) }}% of stations. Where the tilt zero-crossing falls outside the search half-width the station is left blank rather than filled in, so the median width is drawn from the better-constrained stations.</li>
+    {% endif %}
+    <li>Apparent susceptibility assumes a slab of fixed thickness and is a relative measure, not an absolute SI value.</li>
+  </ul>
+
+  {{ authored('closing') }}
+</section>
+
+{# ------------------------------------------------------------------ #}
+<section id="gis">
+  {{ head('gis', 'GIS deliverables', 'Every layer in a format other software opens without conversion.') }}
+
+  <div class="tw">
+    <table>
+      <caption>output/gis/ &mdash; interchange layers</caption>
+      <thead><tr><th class="txt">Folder</th><th class="txt">Format</th><th class="txt">Open it in</th><th class="txt">Contents</th></tr></thead>
+      <tbody>
+        <tr class="em"><td class="txt">kmz/</td><td class="txt">KMZ, one file</td><td class="txt">Google Earth</td><td class="txt">Grid overlays, placemarks with full measurement balloons, flight lines, contours, outline</td></tr>
+        <tr><td class="txt">shp/</td><td class="txt">ESRI shapefile + .prj</td><td class="txt">ArcGIS Pro, QGIS, Global Mapper</td><td class="txt">Outline, flight lines, survey points, picks, Euler solutions, contours{% if has.channel %}, channel axis, margins, stations, section lines{% endif %}</td></tr>
+        <tr><td class="txt">raster/</td><td class="txt">RGBA GeoTIFF</td><td class="txt">Any GIS</td><td class="txt">Products pre-coloured &mdash; drop on a basemap, no symbology work</td></tr>
+        <tr><td class="txt">geojson/</td><td class="txt">GeoJSON, WGS84</td><td class="txt">ArcGIS Online, web maps</td><td class="txt">The same vector layers in geographic coordinates</td></tr>
+        <tr><td class="txt">../grids/</td><td class="txt">Float GeoTIFF, Surfer .grd</td><td class="txt">ArcGIS, Oasis montaj, Surfer</td><td class="txt">The layer to analyse &mdash; real nT values, &minus;9999 nodata</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Two coordinate systems, applied consistently rather than mixed. Projected layers carry <b>EPSG {{ S.epsg }}</b> with a <code>.prj</code> in the ESRI WKT1 flavour ArcGIS reads, so they land in the right place on first load with no &ldquo;define projection&rdquo; step. KML, KMZ and GeoJSON are WGS84 geographic, as those formats require. A field dictionary for every layer ships as <code>gis/README.txt</code>.</p>
+
+  {% if clearance.median_m %}
+  <div class="note flat">
+    <span class="lab">Carry this across</span>
+    <p>Depth attributes come in both conventions and the field names say which: <code>dep_eul_m</code> and <code>dep_tilt_m</code> are metres below the {{ S.datum_m|num(0) }} m survey datum, while <code>eul_bg_m</code> and <code>tilt_bg_m</code> are metres below ground surface. Use the below-ground fields for anything involving a shovel.</p>
+  </div>
+  {% endif %}
+
+  <div class="tw">
+    <table>
+      <caption>Output inventory</caption>
+      <thead><tr><th class="txt">Directory</th><th>Files</th><th class="txt">Contents</th></tr></thead>
+      <tbody>
+        {% for r in inventory %}
+        <tr><td class="txt">{{ r.dir }}</td><td>{{ r.count }}</td><td class="txt">{{ r.contents }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+
+{# ================================================================== appendices #}
+<div class="appendix-divider page-break" id="appendices">
+  <div class="cover-rule"></div>
+  <p class="app-kicker">Appendices</p>
+  <h1>Acquisition, verification and method</h1>
+  <p class="standfirst">The evidence behind the body of the report: how the survey was flown, the external conditions it was flown in, every correction with the number that shows it worked, the terrain it was flown over, and how to reproduce all of it. Nothing here changes a conclusion; it is what the conclusions rest on.</p>
+  <nav class="toc app-toc">
+    {% for id, title, desc, grp in sections if grp == 'appendix' %}
+    <a href="#{{ id }}"><span class="n">{{ secno[id] }}</span><span class="t">{{ title|safe }}</span><span class="d">{{ desc|safe }}</span></a>
+    {% endfor %}
+  </nav>
+</div>
+
+{# ------------------------------------------------------------------ 03 #}
+<section id="acquisition">
+  {{ head('acquisition', 'Acquisition and survey geometry', 'How the aircraft flew, and what that geometry can resolve.') }}
+
+  <div class="stats">
+    {{ stat(S.spacing_m|num(1), 'm', 'Line spacing',
+            '%s lines at %s°, %s m along-line sampling'|format(S.n_lines, qc.heading_error.azimuth|num(1) if qc.heading_error else '—', S.along_line_m|num(2))) }}
+    {% if clearance.median_m %}
+    {{ stat(clearance.median_m|num(1), 'm', 'Clearance above ground',
+            ('Measured by the aircraft rangefinder; σ %s m'|format(clearance.std_m|num(2))) if clearance.measured else ('From an elevation model; σ %s m'|format(clearance.std_m|num(2)))) }}
+    {% endif %}
+    {{ stat(S.speed_ms|num(2), 'm/s', 'Ground speed', '%s mph'|format(S.speed_ms|mul(2.23694)|num(1))) }}
+    {{ stat(stacking.stacked_noise_nT|num(2), 'nT', 'Noise after stacking',
+            'From %s nT per sample, stack of %s'|format(stacking.per_sample_noise_nT|num(2), stacking.stack_size)) }}
+  </div>
+
+  <div class="tw">
+    <table>
+      <caption>Platform and survey geometry</caption>
+      <thead><tr><th class="txt">Parameter</th><th>Value</th><th class="txt">Notes</th></tr></thead>
+      <tbody>
+        <tr><td class="txt">Flights</td><td>{{ S.n_flights }}</td><td class="txt">{{ S.flown }}</td></tr>
+        <tr><td class="txt">Raw samples</td><td>{{ ingest.rows_raw|num(0) }}</td><td class="txt">{{ ingest.rows_survey|num(0) }} usable after QC; {{ ingest.rows_null_time|num(0) }} untimestamped and {{ ingest.rows_no_gps_fix|num(0) }} without GPS fix removed</td></tr>
+        <tr class="em"><td class="txt">Line spacing</td><td>{{ S.spacing_m|num(1) }} m</td><td class="txt">{{ S.n_lines }} lines, {{ S.line_km|num(1) }} line-km</td></tr>
+        {% if clearance.median_m %}
+        <tr class="em"><td class="txt">Clearance above ground</td><td>{{ clearance.median_m|num(2) }} m</td><td class="txt">{% if clearance.measured %}<b>Measured by the downward rangefinder</b>{% if clearance.p5_95 %}, {{ clearance.p5_95[0]|num(2) }}&ndash;{{ clearance.p5_95[2]|num(2) }} m at p5&ndash;p95{% endif %}{% if clearance.coverage_pct %}, over {{ clearance.coverage_pct|num(0) }}% of observations{% endif %}{% else %}Derived from a public elevation model{% endif %}</td></tr>
+        <tr><td class="txt">Drape quality</td><td>σ {{ clearance.std_m|num(2) }} m</td><td class="txt"><span class="tag {{ 'ok' if clearance.drape_pct and clearance.drape_pct <= 10 else 'warn' }}">{{ clearance.drape_pct|num(1) }}% of height</span> against a 5&ndash;10% guideline tolerance</td></tr>
+        {% endif %}
+        {% if attitude.pitch_p5_50_95 %}
+        <tr><td class="txt">Pitch, p5&ndash;p95</td><td>{{ attitude.pitch_p5_50_95[0] }} &ndash; {{ attitude.pitch_p5_50_95[2] }}°</td><td class="txt">Median {{ attitude.pitch_p5_50_95[1] }}°</td></tr>
+        <tr><td class="txt">Roll, p5&ndash;p95</td><td>{{ attitude.roll_p5_50_95[0] }} &ndash; {{ attitude.roll_p5_50_95[2] }}°</td><td class="txt">Median {{ attitude.roll_p5_50_95[1] }}°</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  {{ fig('flightpath', 'Fig ' ~ secno.acquisition ~ '.1', 'Flight path and platform behaviour.',
+         'The track as flown. Each flight is a separate colour, arrows give direction of travel on every line, triangles mark take-off and squares landing. The profiles at right run along the cumulative track: clearance, height above sea level, and ground speed, banded by flight.') }}
+  {{ fig('acqstats', 'Fig ' ~ secno.acquisition ~ '.2', 'Platform statistics.',
+         'Distributions with median and p5&ndash;p95 marked. The clearance panel is the one to read for survey quality: a narrow distribution means the drape held, which is what makes depths comparable across the block.') }}
+  {{ fig('qc', 'Fig ' ~ secno.acquisition ~ '.3', 'Acquisition QC by flight.',
+         'Height, speed, attitude and the base-station trace, per flight, in time order. Discontinuities between flights are what levelling removes.') }}
+
+  <h3>What this geometry can and cannot resolve</h3>
+  <p>Every statement about what the survey did or did not find is bounded by these numbers, so they are given before any of them:</p>
+
+  <div class="tw">
+    <table>
+      <caption>Resolution limits from the survey geometry</caption>
+      <thead><tr><th class="txt">Limit</th><th>Value</th><th class="txt">What it means</th></tr></thead>
+      <tbody>
+        <tr class="em"><td class="txt">Line spacing (across strike)</td><td>{{ S.spacing_m|num(1) }} m</td><td class="txt">A body narrower than about one line spacing may fall between lines and be missed, or be caught by a single line and read as a point. Features wider than roughly twice the spacing are reliably shaped.</td></tr>
+        <tr><td class="txt">Along-line sampling</td><td>{{ S.along_line_m|num(2) }} m</td><td class="txt">{% if S.along_line_m %}{{ (S.spacing_m / S.along_line_m)|num(1) }}&times;{% else %}&mdash;{% endif %} finer than the line spacing, so along-strike detail is limited by spacing, not sampling rate.</td></tr>
+        {% if clearance.median_m %}
+        <tr><td class="txt">Flight clearance</td><td>{{ clearance.median_m|num(2) }} m</td><td class="txt">Anomaly width is bounded below by height above the source, so nothing narrower than roughly {{ clearance.median_m|num(0) }} m can be separated by shape however close the lines are.</td></tr>
+        {% endif %}
+        <tr><td class="txt">Grid cell</td><td>{{ S.cell_m|num(1) }} m</td><td class="txt">One quarter of the line spacing &mdash; fine enough not to be the limiting factor.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  {% if has.channel and channel.width_p10_50_90 and resolution.lines_across_target %}
+  <div class="note">
+    <span class="lab">Applied to the mapped feature</span>
+    <p>The feature is about <b>{{ channel.width_p10_50_90[1]|num(0) }} m wide against {{ S.spacing_m|num(1) }} m line spacing</b>, so roughly <b>{{ resolution.lines_across_target|num(0) }} lines cross it</b>. Its width, margins and along-strike continuity are properly sampled rather than inferred from one or two passes.</p>
+    <p>The same arithmetic bounds what could have been missed: <b>a feature narrower than about {{ S.spacing_m|num(0) }} m could have fallen between lines</b> anywhere in the block and left no trace. Nothing in this survey excludes such features; only a tighter line spacing would.</p>
+  </div>
+  {% endif %}
+</section>
+
+{% if has.space_weather %}
+{# ------------------------------------------------------------------ #}
+<section id="spaceweather">
+  {{ head('spaceweather', 'Space weather verification', 'An independent, planetary check &mdash; not just what the base station recorded.') }}
+
+  <p class="lede">A base station records what happened at the base station. During a geomagnetic storm the field varies differently hundreds of kilometres away, which is exactly when a distant observatory stops being a valid reference. The flight window was therefore checked against the planetary Kp index.</p>
+
+  <div class="tw">
+    <table>
+      <caption>Planetary Kp during each flight &mdash; {{ space_weather.source }}</caption>
+      <thead><tr><th class="txt">Flight</th><th>Start UTC</th><th>Kp max</th><th class="txt">Condition</th><th class="txt">Verdict</th></tr></thead>
+      <tbody>
+        {% for f in space_weather.per_flight %}
+        <tr><td class="txt">{{ f.flight }}</td><td>{{ f.start_utc[11:19] if f.start_utc else '—' }}</td><td>{{ f.kp_max|num(2) }}</td><td class="txt">{{ f.label|title }}</td><td class="txt"><span class="tag {{ 'ok' if f.verdict in ('survey grade','acceptable') else ('warn' if f.verdict == 'marginal' else 'bad') }}">{{ f.verdict|title }}</span></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {{ fig('spaceweather', 'Fig ' ~ secno.spaceweather ~ '.1', 'Geomagnetic activity around the survey.',
+         'Three-hourly planetary Kp with the survey window shaded and storm thresholds marked. Bars are coloured by condition.') }}
+
+  <div class="note">
+    <span class="lab">Verdict</span>
+    <p>Conditions during the flights reached <b>Kp {{ space_weather.kp_max_flight|num(2) }} &mdash; {{ space_weather.label }}{% if space_weather.g_scale %} ({{ space_weather.g_scale }}){% endif %}, {{ space_weather.verdict }}</b>.{% if space_weather.observatory_check %} The {{ space_weather.observatory_check.observatory }} observatory independently classified the period {{ space_weather.observatory_check.local_classification }}, with a total range of {{ space_weather.observatory_check.total_range_nT|num(1) }} nT and a maximum rate of change of {{ space_weather.observatory_check.max_rate_nT_per_min|num(2) }} nT per minute. The planetary and local records {{ 'agree' if space_weather.observatory_check.consistent else 'disagree, which points to a local rather than planetary source' }}.{% endif %}</p>
+    {% if space_weather.kp_max_day and space_weather.kp_max_day >= 5.0 and space_weather.kp_max_flight < 5.0 %}
+    <p><b>Activity reached Kp {{ space_weather.kp_max_day|num(2) }} on the day as a whole</b> &mdash; storm level &mdash; outside the flight windows. Flying a few hours either side would have produced data the diurnal correction could not have been trusted to fix. This is the argument for checking the 3-day forecast before mobilising rather than after.</p>
+    {% endif %}
+    {% if space_weather.alerts %}
+    <p>{{ space_weather.alerts|length }} geomagnetic alert{{ 's' if space_weather.alerts|length != 1 }} were issued within a day of the survey window.</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+{# ------------------------------------------------------------------ #}
+<section id="corrections">
+  {{ head('corrections', 'Corrections, data quality and compliance', 'Each stage in the order applied, with the number that shows it worked.') }}
+
+  <div class="tw">
+    <table>
+      <caption>Processing chain</caption>
+      <thead><tr><th>#</th><th class="txt">Stage</th><th class="txt">What it removes</th><th>Before → after</th></tr></thead>
+      <tbody>
+        {% for c in chain %}
+        <tr{% if c.after is not none and c.before and c.after < c.before * 0.2 %} class="em"{% endif %}>
+          <td>{{ '%02d'|format(loop.index) }}</td>
+          <td class="txt">{{ c.name }}</td>
+          <td class="txt">{{ c.removes }}</td>
+          <td>{% if c.before is not none and c.after is not none %}{{ c.before|num(2) }} → <b>{{ c.after|num(2) }}</b> nT{% if c.note %}<br><span style="color:var(--mid)">{{ c.note }}</span>{% endif %}{% else %}{{ c.note }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if flight_state.enabled %}
+  <h3>What the aircraft was doing</h3>
+  <p>The magnetometer records continuously from power-up to shutdown, but only the survey lines are a survey. Between them the aircraft climbs out, turns at the line ends, ferries to the next line and returns to home &mdash; usually at a different height and always at a different attitude. Those seconds are measurements of the platform, not of the ground beneath it, and gridded with the rest they put the flight pattern into the map. Every fix was classified before levelling: <b>{{ flight_state.survey_pct }}% of {{ flight_state.n_before|default(flight_state.counts.survey) }} fixes were flown on survey lines</b>.</p>
+
+  <div class="tw">
+    <table>
+      <caption>Flight state of every second recorded &mdash; policy &ldquo;{{ flight_state.policy }}&rdquo;</caption>
+      <thead><tr><th class="txt">State</th><th>Fixes</th><th class="txt">Test that identified it</th><th class="txt">What was done</th></tr></thead>
+      <tbody>
+        <tr><td class="txt">On a survey line</td><td>{{ flight_state.counts.survey }}</td><td class="txt">level, on speed, on the drape</td><td class="txt">kept</td></tr>
+        <tr><td class="txt">Climbing or descending</td><td>{{ flight_state.counts.climb }}</td><td class="txt">climb rate over {{ flight_state.thresholds.max_climb_ms }} m/s</td><td class="txt">{{ 'removed' if flight_state.removed.climb else 'flagged' }}</td></tr>
+        <tr><td class="txt">Turning</td><td>{{ flight_state.counts.turn }}</td><td class="txt">heading change over {{ flight_state.thresholds.max_turn_rate_dps }}&deg;/s</td><td class="txt">{{ 'removed' if flight_state.removed.turn else 'flagged' }}</td></tr>
+        <tr><td class="txt">Tilted</td><td>{{ flight_state.counts.tilt }}</td><td class="txt">tilt over {{ flight_state.thresholds.max_tilt_deg }}&deg;, outside the compensated attitude range</td><td class="txt">{{ 'removed' if flight_state.removed.tilt else 'flagged' }}</td></tr>
+        <tr><td class="txt">Off the drape</td><td>{{ flight_state.counts.off_drape }}</td><td class="txt">more than {{ flight_state.thresholds.max_drape_dev_m }} m from the local drape surface</td><td class="txt">reduced onto the drape where within {{ flight_state.height_compensation.max_compensate_m|default(15) }} m, removed beyond it</td></tr>
+        <tr><td class="txt">Ferry / return to home</td><td>{{ flight_state.counts.ferry }}</td><td class="txt">held one altitude while the ground moved &mdash; drape slope below {{ flight_state.thresholds.min_drape_slope }} over {{ flight_state.n_ferry_lines }} line{{ 's' if flight_state.n_ferry_lines != 1 }}</td><td class="txt">{{ 'removed' if flight_state.removed.ferry else 'flagged' }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>The drape surface is not taken from an elevation model: it is the survey&rsquo;s own robust median height in a {{ flight_state.thresholds.drape_radius_m|num(0) }} m neighbourhood of each fix, so the test measures the pilot rather than a tile server. On the fixes that were kept, the flown height sits <b>{{ flight_state.drape.survey_p95_abs_m }} m from that surface at p95</b> ({{ flight_state.drape.survey_std_m }} m standard deviation).</p>
+
+  {% if flight_state.ferry_lines %}
+  <div class="tw">
+    <table>
+      <caption>Legs identified as ferry or return-to-home rather than survey</caption>
+      <thead><tr><th class="txt">Line</th><th>Fixes</th><th>Drape slope</th><th>Relief crossed</th><th>Mean height off drape</th></tr></thead>
+      <tbody>
+        {% for r in flight_state.ferry_lines %}
+        <tr><td class="txt">{{ r.line }}</td><td>{{ r.n }}</td><td>{{ r.slope|num(2) }}</td><td>{{ r.relief_m|num(0) }} m</td><td>{{ r.mean_dev_m|signed(0) }} m</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p>A line flown on terrain following tracks the ground, and its height rises and falls with the drape reference &mdash; a slope near 1. A leg holding one altitude while the ground moves beneath it has a slope near zero. That is the signature of a return to home, and unlike a test on heading it does not care which way the leg was pointing.</p>
+  {% endif %}
+
+  {% if flight_state.height_compensation.n_corrected %}
+  <p><b>Drape reduction.</b> {{ flight_state.height_compensation.n_corrected }} fixes were moved onto the drape surface rather than discarded, using the vertical gradient of {{ flight_state.height_compensation.gradient_nT_per_m|num(3) }} nT/m {{ flight_state.height_compensation.gradient_source }}. The correction is {{ flight_state.height_compensation.rms_correction_nT|num(2) }} nT RMS and {{ flight_state.height_compensation.max_abs_correction_nT|num(2) }} nT at most. A sample taken a few metres high over an otherwise correct line is a real measurement of the ground taken from the wrong place; beyond {{ flight_state.height_compensation.max_compensate_m }} m a first-order correction is not defensible and the fix was dropped instead.</p>
+  {% endif %}
+  {% endif %}
+
+  {% if flights|length > 1 %}
+  <h3>The diurnal problem</h3>
+  <p>The external field moved <b>{{ diurnal_swing_nT|num(1) }} nT between the first flight and the last</b>. Because flights are normally flown in spatial order, an uncorrected drift of that size appears as a gradient across the block &mdash; a false regional trend. Every flight is referenced to a single campaign-wide datum rather than to its own median, which would have removed the drift and simultaneously baked a step into the survey at every flight boundary.</p>
+
+  {% if base.stations %}
+  <h4>Where the diurnal comes from</h4>
+  <p>No magnetometer was recording on the ground, so the diurnal is estimated from {{ base.stations|length }} observatories rather than one. Each record is split into its slow part &mdash; the solar-quiet daily curve, which peaks near local noon wherever it is measured and so is shifted to the block&rsquo;s local time before use &mdash; and its fast part, disturbance that is simultaneous everywhere in universal time and is used as recorded. The site value is the inverse-distance-weighted sum. {{ base.primary }} carries {{ (base.stations|selectattr('code','equalto',base.primary)|map(attribute='weight')|first * 100)|num(0) }}% of the weight; the distant stations mostly serve to check it.</p>
+  <div class="tw">
+    <table>
+      <caption>Observatories used for the diurnal estimate</caption>
+      <thead><tr><th class="txt">Observatory</th><th>Distance</th><th>Weight</th><th>Coverage in flight</th><th>Range in flight</th></tr></thead>
+      <tbody>
+      {% for r in base.stations %}
+      <tr{% if r.code == base.primary %} class="em"{% endif %}><td class="txt">{{ r.code }}</td><td>{{ r.distance_km|num(0) }} km</td><td>{% if r.weight is defined %}{{ (r.weight * 100)|num(0) }}%{% else %}&mdash;{% endif %}</td><td>{% if r.coverage_pct is defined %}{{ r.coverage_pct|num(0) }}%{% else %}failed{% endif %}</td><td>{% if r.range_nT is defined %}{{ r.range_nT|num(1) }} nT{% else %}&mdash;{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if base.validation and base.validation.rms_nT is not none %}
+  {% set v = base.validation %}
+  <p><b>How good is the estimate?</b> The method was tested by predicting {{ v.predicted }} itself from {{ v.from|join(', ') }} (mean separation {{ v.mean_distance_km|num(0) }} km) over the flight windows: <b>{{ v.rms_nT|num(2) }} nT RMS</b>, 95th percentile {{ v.p95_abs_nT|num(2) }} nT{% if v.single_station_rms_nT %}, against {{ v.single_station_rms_nT.values()|map('round', 1)|min }}&ndash;{{ v.single_station_rms_nT.values()|map('round', 1)|max }} nT if any one of those stations were used alone{% endif %}. The block is {{ base.distance_km|num(0) }} km from {{ base.primary }}, so scaling that demonstrated error by distance puts the expected error at the site near <b>{{ v.expected_site_error_nT|num(1) }} nT</b>; the multi-station estimate and {{ v.predicted }} alone differ by {{ v.site_vs_primary_rms_nT|num(2) }} nT RMS across the flights. That is the certainty this survey&rsquo;s diurnal carries. A magnetometer on the ground would make it a measurement.</p>
+  {% endif %}
+  {% endif %}
+
+  <div class="tw">
+    <table>
+      <caption>Per-flight diurnal reference &mdash; {{ base.observatory }}, {{ base.reference_mode }} datum</caption>
+      <thead><tr><th class="txt">Flight</th><th>Minutes</th><th>Diurnal mean</th><th>Drift in flight</th><th>Offset vs first</th><th>Valid</th></tr></thead>
+      <tbody>
+        {% for f in flights %}
+        <tr{% if loop.last %} class="em"{% endif %}><td class="txt">{{ f.flight }}</td><td>{{ f.minutes|num(1) }}</td><td>{{ f.diurnal_mean_nT|signed(2) }} nT</td><td>{{ f.diurnal_drift_nT|num(2) }} nT</td><td>{{ f.offset_vs_first_nT|signed(2) }} nT</td><td>{{ f.valid_pct|num(0) }}%</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <h3>How the survey was levelled</h3>
+  {% if tie_lines.applied %}
+  <p><b>Tie-line network adjustment.</b> {{ tie_lines.n_ties }} tie lines crossed {{ tie_lines.n_traverses }} traverses at {{ tie_lines.n_crossings }} points. Each crossing is an independent observation of the same ground at two different times, so the misfit between them is drift; solving the whole network at once distributes that drift back onto the lines that caused it. Crossing misfit fell from <b>{{ tie_lines.before.rms_nT|num(2) }} nT to {{ tie_lines.after.rms_nT|num(2) }} nT RMS</b>.</p>
+  <p>This is the only <i>independent</i> diurnal control a survey has when nothing is recording on the ground, which is why the guidelines ask for a tie every five to ten traverses. Here the ratio was 1 : {{ tie_lines.tie_to_traverse_ratio|num(1) }}.</p>
+  {% if tie_lines.orphan_lines %}
+  {% set orph = tie_lines.orphans %}
+  {% if orph and orph.corrected %}
+  <p><b>{{ tie_lines.orphan_lines|length }} line(s) crossed no tie</b> and received no network correction. {{ orph.corrected|length }} of them were shifted onto the levelled lines within {{ orph.radius_m|num(0) }} m of them by a single constant each (median offset to the neighbours; no drift term, since a neighbour is not a crossing){% if orph.uncontrolled %}; {{ orph.uncontrolled|length }} had no levelled neighbour that close and stand as flown{% endif %}{% if orph.dropped %}; {{ orph.dropped|length }} were dropped &mdash; either no levelled neighbour that close, or a scatter against the neighbours after the shift that says the line does not fit the survey around it{% endif %}. These are the least reliable lines in the survey and mostly sit on the outline, where the grid extrapolates from them alone.</p>
+  <table><thead><tr><th>Line</th><th class="txt">Flight</th><th>Fixes</th><th>Shift applied</th><th>Neighbour pairs</th><th>Scatter</th></tr></thead><tbody>
+  {% for r in orph.corrected|sort(attribute='shift_nT') %}
+  <tr><td>{{ r.line }}</td><td class="txt src">{{ r.src }}</td><td>{{ r.n }}</td><td>{{ r.shift_nT|signed(1) }} nT</td><td>{{ r.pairs }}</td><td>{{ r.scatter_nT|num(1) }} nT</td></tr>
+  {% endfor %}
+  {% for r in orph.uncontrolled %}
+  <tr><td>{{ r.line }}</td><td class="txt src">{{ r.src }}</td><td>{{ r.n }}</td><td colspan="3" class="txt">as flown &mdash; no levelled neighbour within {{ orph.radius_m|num(0) }} m</td></tr>
+  {% endfor %}
+  {% for r in orph.dropped %}
+  <tr><td>{{ r.line }}</td><td class="txt src">{{ r.src }}</td><td>{{ r.n }}</td><td colspan="3" class="txt">dropped &mdash; {{ r.reason if r.reason else 'no levelled neighbour within ' ~ (orph.radius_m|num(0)) ~ ' m' }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% else %}
+  <p><b>{{ tie_lines.orphan_lines|length }} line(s) crossed no tie</b> and carry no network correction: they stand at whatever offset their flight left them with. Treat them as the least reliable part of the survey; any feature that lives only on them is suspect.</p>
+  {% endif %}
+  {% endif %}
+
+  {% else %}
+  <div class="note">
+    <span class="lab">No tie-line control</span>
+    <p>Levelling used the statistical method: each line&rsquo;s departure from a smooth reference built from its neighbours. {% if tie_lines.reason %}Tie-line levelling was not applied because {{ tie_lines.reason }}.{% endif %}</p>
+    <p>The consequence is specific rather than general. Statistical levelling removes line-to-line steps, but it has <b>no independent measurement of how the field changed with time</b>, so it cannot distinguish a real gradient across the block from diurnal drift during the flight. With a base station carrying the diurnal correction that is acceptable. Without one it is the survey&rsquo;s weakest point, and flying ties is the fix.</p>
+  </div>
+
+  {% set rejected = tie_lines.evidence|selectattr('verdict','defined')|selectattr('verdict','string')|list %}
+  {% set crosswise = rejected|rejectattr('verdict','equalto','traverse')|rejectattr('verdict','equalto','tie')|list %}
+  {% if crosswise %}
+  <p>The lines below run across the survey and were examined as possible ties. Each was rejected, with the measurement that rejected it:</p>
+  <div class="tw">
+    <table>
+      <caption>Crosswise lines examined for use as tie lines</caption>
+      <thead><tr><th class="txt">Line</th><th>Azimuth</th><th>Length</th><th>Reaches across</th><th class="txt">Verdict</th></tr></thead>
+      <tbody>
+        {% for e in crosswise|sort(attribute='span_frac', reverse=true) %}
+        <tr><td class="txt">{{ e.line }}</td><td>{{ e.azimuth|num(0) }}&deg;</td>
+          <td>{{ e.length_m|num(0) }} m</td>
+          <td>{{ (e.span_frac * 100)|num(0) }}% of the block</td>
+          <td class="txt">{{ e.verdict }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p>These are transits between flights and turns at line ends, not tie lines. A survey with a real tie network would show several lines here sharing one heading and reaching most of the way across the block.</p>
+  {% endif %}
+  {% endif %}
+
+  <!-- Outside the tie-line branch on purpose. A block levelled
+       statistically has no ties, and this table is the record of data
+       removed BY HAND - it is exactly the survey that most needs to
+       show it. Nested inside `tie_lines.applied` it rendered only for
+       blocks with a tie network and vanished silently for the rest. -->
+  {% if has.excluded_lines %}
+  <h4>Lines excluded by name</h4>
+  <p>{{ excluded_lines.removed|length }} line(s), {{ excluded_lines.n_fixes }} fixes, were removed from the survey by hand after levelling and before gridding, because they are demonstrably not survey. A line named here has survived every automatic gate &mdash; flight-state classification, the drape test, tie levelling, the orphan neighbour shift and the transit check &mdash; and been removed anyway, so the reason is set out in full and the effect is reversible: delete <code>level.exclude_lines</code> from the config and re-run to see the survey with them back in.</p>
+  <table>
+    <caption>Lines excluded by name in the config</caption>
+    <thead><tr><th class="txt">Line</th><th class="txt">Sortie</th><th>Fixes</th><th>Azimuth</th><th>Height range</th><th>Levelled, vs its own sortie</th></tr></thead>
+    <tbody>
+    {% for r in excluded_lines.removed %}
+      <tr><td class="txt">{{ r.line }}</td><td class="txt src">{{ r.src }}</td><td>{{ r.n }}</td>
+          <td>{{ r.azimuth|num(0) }}&deg;</td>
+          <td>{{ r.alt_min_m|num(0) }}&ndash;{{ r.alt_max_m|num(0) }} m</td>
+          <td>{{ r.correction_vs_sortie_nT|signed(1) }} nT</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if levelling.dc_offset.removed_nT is defined %}
+  <div class="note flat">
+    <span class="lab">One number that is not interpretable</span>
+    <p>A constant offset of {{ levelling.dc_offset.removed_nT|signed(1) }} nT was removed from the residual and is reported rather than buried. {{ levelling.dc_offset.note }}</p>
+  </div>
+  {% endif %}
+
+  {% if has.audit %}
+  <h3>Compliance with published survey guidelines</h3>
+  <p>The survey was audited against the <b>{{ audit.reference }}</b> &mdash; the closest thing the industry has to a formal standard for drone magnetics. Every tolerance below is quoted from that document rather than invented here, and each check reports its measured value whether it passes or not.</p>
+
+  <div class="tw">
+    <table>
+      <caption>Guideline compliance audit &mdash; {{ audit.n_checks }} checks: {{ audit.counts.pass }} pass, {{ audit.counts.marginal }} marginal, {{ audit.counts.fail }} fail, {{ audit.counts['not demonstrated'] }} not demonstrated</caption>
+      <thead><tr><th class="txt">Check</th><th class="txt">Guideline tolerance</th><th class="txt">Measured</th><th class="txt">Result</th></tr></thead>
+      <tbody>
+        {% for c in audit.checks %}
+        <tr{% if c.status == 'fail' %} class="em"{% endif %}>
+          <td class="txt">{{ c.check }}</td>
+          <td class="txt">{{ c.requirement }}</td>
+          <td class="txt">{{ c.measured }}{% if c.note %}<br><span style="color:var(--mid);font-size:12px">{{ c.note }}</span>{% endif %}</td>
+          <td class="txt"><span class="tag {{ 'ok' if c.status == 'pass' else ('bad' if c.status == 'fail' else 'warn') }}">{{ c.status|title }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% set fails = audit.checks|selectattr('status','equalto','fail')|list %}
+  {% if fails %}
+  <div class="note">
+    <span class="lab">What {{ 'the failure means' if fails|length == 1 else 'the failures mean' }} in practice</span>
+    {% for c in fails %}
+    <p><b>{{ c.check }}.</b> Measured {{ c.measured }} against a requirement of {{ c.requirement }}.{% if c.note %} {{ c.note|capitalize }}.{% endif %}</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% set nd = audit.checks|selectattr('status','equalto','not demonstrated')|list %}
+  {% if nd %}
+  <div class="note flat">
+    <span class="lab">Not demonstrated</span>
+    {% for c in nd %}
+    <p><b>{{ c.check }}.</b> {{ c.note|capitalize }}. Reported as not demonstrated rather than assumed to pass.</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endif %}
+</section>
+
+{% if has.terrain %}
+{# ------------------------------------------------------------------ #}
+<section id="terrain">
+  {{ head('terrain', 'Terrain and slope', 'Three effects that get muddled under one name, kept apart and each measured.') }}
+
+  <p class="lede">Rock has susceptibility, so a hillside is itself a magnetic body. A ridge of ordinary country rock can produce an anomaly with no geological contrast behind it at all, so it has to be modelled rather than assumed away.</p>
+
+  <h4>1 &mdash; Clearance</h4>
+  {% if clearance.measured %}
+  <p>The aircraft carries a downward rangefinder, and its logs were read directly. Median clearance is <b>{{ clearance.median_m|num(2) }} m</b>, holding to σ {{ clearance.std_m|num(2) }} m across {{ terrain.relief_m|num(0) }} m of relief.{% if clearance.dem_bias_m %} This supersedes an estimate from public elevation tiles, which put the ground surface <b>{{ clearance.dem_bias_m|num(1) }} m too low</b>. Because clearance converts depth-below-datum into depth-below-ground, that error propagated into every below-ground depth; all such figures here are on the measured value.{% endif %}</p>
+  {% if clearance.coverage_pct and clearance.coverage_pct < 99 %}
+  <p>Logs cover {{ clearance.coverage_pct|num(0) }}% of observations. For the remainder the elevation model is used, shifted by the bias the logs measured, so the whole block shares one vertical reference instead of two.</p>
+  {% endif %}
+  {% else %}
+  <p>Clearance is derived from a public elevation model: median <b>{{ clearance.median_m|num(2) }} m</b> over {{ terrain.relief_m|num(0) }} m of relief. No flight logs were supplied, so this figure carries the elevation model&rsquo;s own vertical error &mdash; typically several metres, and it propagates directly into every below-ground depth in this report.</p>
+  {% endif %}
+
+  <h4>2 &mdash; The magnetic effect of the topography</h4>
+  <p>The topography was forward-modelled as a magnetised layer at an assumed bulk susceptibility of {{ terrain.assumed_susceptibility_si }} SI. At that value the relief would produce <b>±{{ terrain.modelled_amplitude_nT|num(0) }} nT</b>.</p>
+
+  <div class="stats">
+    {{ stat(terrain.relief_m|num(1), 'm', 'Relief along track', 'Ground %s–%s m AMSL'|format(terrain.ground_min_m|num(0), terrain.ground_max_m|num(0))) }}
+    {{ stat(terrain.modelled_amplitude_nT|num(0), 'nT', 'Modelled at %s SI'|format(terrain.assumed_susceptibility_si), 'What the topography would produce if the rock were typical') }}
+    {{ stat((terrain.fitted_scale*100)|abs|num(0), '%', 'Actually present', 'Least-squares fit of that pattern to the data: %s'|format(terrain.fitted_scale|num(3))) }}
+    {{ stat(terrain.before.r_elevation|num(2), '', 'Anomaly vs elevation', 'Correlation coefficient; %s against slope'|format(terrain.before.r_slope|num(2))) }}
+  </div>
+
+  <h4>3 &mdash; Residual terrain correlation</h4>
+  <p>Rather than assume a susceptibility, the modelled effect was fitted to the data by least squares. The fitted scale is <b>{{ terrain.fitted_scale|num(3) }}</b> &mdash; the survey contains about {{ terrain.fitted_scale|mul(100)|abs|num(0) }}% of the pattern the topography would make. The implied bulk susceptibility of the country rock is therefore {{ terrain.implied_susceptibility_si|num(5) }} SI.</p>
+
+  <div class="note">
+    <span class="lab">What this means</span>
+    <p>{% if terrain.applied %}The correction was applied.{% else %}<b>No terrain correction is warranted and none was applied</b> &mdash; subtracting a {{ terrain.modelled_amplitude_nT|num(0) }} nT model that is not present in the data would have injected a large false anomaly. The correction is reported and left switched off.{% endif %}</p>
+    <p>More usefully: this is independent evidence about the country rock. A near-zero fitted scale means the host is <b>essentially non-magnetic</b>, so any anomaly in the block is magnetic material sitting in a magnetically dead host rather than a subtle contrast within magnetic terrain.</p>
+  </div>
+
+  {{ fig('terrain', 'Fig ' ~ secno.terrain ~ '.1', 'Ground surface, steepness and modelled terrain effect.',
+         'Left: elevation. Centre: slope. Right: the anomaly the topography alone would produce at the assumed susceptibility. Compare the right panel with the residual &mdash; where the patterns do not match, the topography is not the source.') }}
+</section>
+{% endif %}
+
+{# ------------------------------------------------------------------ #}
+<section id="method">
+  {{ head('method', 'Method, software and reproducibility', 'A config-driven pipeline, not a one-off script.') }}
+
+  <p>Processing was performed with <code>magsurvey</code> {{ magsurvey_version }}, a config-driven package that takes a folder of raw logger files and returns the full product set. This survey is one YAML file and one command. Every number in this report comes from <code>qc_report.json</code> written by that run; nothing here is transcribed by hand.</p>
+
+  <pre><span class="c"># reprocess this survey end to end, and reissue the report</span>
+magsurvey run survey.yaml --report
+
+<span class="c"># check base station and space weather before the next flight</span>
+magsurvey base --observatory {{ base.observatory }} --start ... --end ...</pre>
+
+  <h3>How the numerics are validated</h3>
+  <p>Geophysics code fails quietly &mdash; a sign convention or a stray 2&pi; still produces a plausible-looking map &mdash; so every transform is checked against a source whose response is known in closed form rather than against a stored snapshot:</p>
+  <ul>
+    <li>Upward continuation of a sphere matches the analytically computed field at height to within 2%.</li>
+    <li>RTP is the identity at the magnetic pole and moves the peak over the source at mid-latitude.</li>
+    <li>The analytic signal peak does not move when inclination changes from 30° to 90°.</li>
+    <li>Euler recovers synthetic sphere depths of 10, 25 and 50 m to better than 1%.</li>
+    <li>Decorrugation removes over 85% of injected corrugation at every line azimuth.</li>
+    <li>A planted sinuous channel is recovered by the axis tracer to a median of under 8 m, and the trace bridges a deliberately broken ridge rather than stopping at it.</li>
+    <li>The modelled terrain effect scales linearly with assumed susceptibility and a planted amplitude is recovered to 2%.</li>
+    <li>Exported layers land where they claim to: projection files round-trip to the survey EPSG, polygon rings wind the direction ArcGIS expects, and Google Earth overlay boxes are verified against independently reprojected grid corners.</li>
+  </ul>
+
+  <h4>External data sources</h4>
+  <ul>
+    <li>Diurnal reference &mdash; {{ base.observatory }} magnetic observatory{% if base.distance_km %}, {{ base.distance_km|num(0) }} km from the block{% endif %}.</li>
+    {% if has.space_weather %}<li>Geomagnetic activity &mdash; {{ space_weather.source }}.</li>{% endif %}
+    {% if clearance.measured %}<li>Clearance above ground &mdash; the aircraft&rsquo;s own ArduPilot dataflash logs.</li>{% endif %}
+    {% if has.terrain %}<li>Elevation, relief and slope &mdash; Terrarium open elevation tiles (AWS Open Data){% if clearance.measured %}, bias-corrected against the flight logs{% endif %}.</li>{% endif %}
+    <li>Imagery &mdash; Esri World Imagery (Esri, Maxar, Earthstar Geographics and the GIS User Community); topographic base &mdash; Esri World Topographic Map.</li>
+    {% if has.legal %}<li>Cadastral &mdash; {{ legal.source }}.</li>{% endif %}
+    <li>Main field &mdash; IGRF.</li>
+  </ul>
+
+</section>
+
+<footer>
+  <span>{{ brand.company }}{% if brand.address %} &middot; {{ brand.address }}{% endif %}</span>
+  <span>{{ S.name }} &middot; {{ report.full }} &middot; issued {{ report.issued }} &middot; generated {{ generated_utc }}</span>
+</footer>
+
+</div>
