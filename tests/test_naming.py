@@ -18,7 +18,7 @@ def reg(tmp_path):
 
 
 def alloc(path, data_fp="d1", config_fp="c1", block="example-north", year=2026, **kw):
-    return nm.allocate(path, client="AuPt", project="example", block=block,
+    return nm.allocate(path, client="Example Operator", project="example", block=block,
                        data_fp=data_fp, config_fp=config_fp, year=year,
                        issued="2026-08-08", **kw)
 
@@ -90,7 +90,7 @@ def test_year_scopes_the_counter(tmp_path):
 
 def test_two_clients_never_collide(tmp_path):
     p = reg(tmp_path)
-    a = nm.allocate(p, client="AuPt", project="example", block="north",
+    a = nm.allocate(p, client="Example Operator", project="example", block="north",
                     data_fp="d1", config_fp="c", year=2026)
     b = nm.allocate(p, client="Other Co", project="elsewhere", block="south",
                     data_fp="d2", config_fp="c", year=2026)
@@ -128,7 +128,7 @@ def test_listing_reports_newest_first(tmp_path):
     rows = nm.listing(p)
     assert [r["number"] for r in rows] == ["AUPT-2026-0003", "AUPT-2026-0002",
                                            "AUPT-2026-0001"]
-    assert rows[0]["client"] == "AuPt"
+    assert rows[0]["client"] == "Example Operator"
 
 
 def test_lock_is_released_so_a_second_allocation_can_proceed(tmp_path):
